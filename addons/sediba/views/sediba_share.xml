@@ -57,6 +57,9 @@
         .qa { page-break-inside: avoid; }
         .answer { white-space: pre-line; }
         .foot { margin: 16px 0 24px; font-size: 13px; color: #5a6675; text-align: center; }
+        .video video, .video .still { display: block; width: 100%; max-width: 100%; height: auto; border: 1px solid #d5deee; border-radius: 8px; background: #10244a; }
+        .video .said { margin: 12px 0 2px; font-weight: 600; }
+        .video .words { margin: 0; white-space: pre-line; }
     </style>
     <style t-if="not for_pdf">
         @media (max-width: 600px) {
@@ -101,6 +104,20 @@
                 <ol>
                     <li t-foreach="part['flow']['lines']" t-as="line"><span class="kind"><t t-esc="line['label']"/>:</span> <t t-esc="line['text']"/></li>
                 </ol>
+            </div>
+
+            <!-- A video: it plays on the shared page; the PDF shows a still and the words -->
+            <div t-elif="part.get('video')" class="block video">
+                <p class="cap">Video: <t t-esc="part['video']['name']"/><t t-if="part['video']['length']"> <span class="small">(<t t-esc="part['video']['length']"/>)</span></t></p>
+                <video t-if="not for_pdf" controls="controls" preload="none" t-att-src="part['video']['url']" t-att-poster="part['video'].get('still') or None"/>
+                <t t-else="">
+                    <img t-if="part['video'].get('still')" class="still" t-att-src="part['video']['still']" alt=""/>
+                    <p class="small">This is a video. Open the doc in the Library to watch it.</p>
+                </t>
+                <t t-if="part['video']['transcript']">
+                    <p class="small said">What is said</p>
+                    <p class="words" t-esc="part['video']['transcript']"/>
+                </t>
             </div>
 
             <!-- A visual block, as plain tables -->

@@ -34,6 +34,8 @@ BLOCK_CLASS = re.compile(r'(?:^|\s)o_sdb_flow_([a-z0-9]{1,12})(?:\s|$)')
 # A visual block: part of a research topic's visual summary, shown in a doc.
 # It holds no figures of its own: <div class="o_sdb_vis o_sdb_vis_<block>_<topic id>">.
 VISUAL_CLASS = re.compile(r'(?:^|\s)o_sdb_vis_(all|tiles|bars|dates|orgs)_(\d{1,9})(?:\s|$)')
+# A video: the file is kept beside the doc: <div class="o_sdb_video o_sdb_video_<id>">.
+VIDEO_CLASS = re.compile(r'(?:^|\s)o_sdb_video_(\d{1,9})(?:\s|$)')
 
 
 def kind_labels():
@@ -145,6 +147,11 @@ def _visual_key(element):
     return (match.group(1), int(match.group(2))) if match else False
 
 
+def _video_key(element):
+    match = VIDEO_CLASS.search(element.get('class') or '')
+    return int(match.group(1)) if match else False
+
+
 def _blocks(root, name):
     return root.xpath(".//*[contains(concat(' ', normalize-space(@class), ' '), ' %s ')]" % name)
 
@@ -177,16 +184,17 @@ def _stand_alone(root, block, classes, text):
     block.text = text
 
 
-def clean_doc(body, flows, visual_label=None):
+def clean_doc(body, flows, visual_label=None, video_label=None):
     """A doc's text and diagrams as they are stored. Each diagram keeps one
     block in the text, on a line of its own; a block with no diagram behind it
     goes, and so does a diagram with no block left in the text.
 
     A visual block stays when `visual_label(block, topic_id)` gives it a
-    line of words, and goes when it gives none (the topic is gone)."""
+    line of words, and goes when it gives none (the topic is gone). A video
+    stays the same way, by `video_label(video_id)`."""
     flows = {key: clean_flow(flow) for key, flow in (flows or {}).items()
              if isinstance(key, str) and KEY.match(key)}
-    if not flows and 'o_sdb_flow' not in (body or '') and 'o_sdb_vis' not in (body or ''):
+    if not flows and not any(name in (body or '') for name in ('o_sdb_flow', 'o_sdb_vis', 'o_sdb_video')):
         return body, {}
     root = _parse(body)
     kept = {}
@@ -205,16 +213,26 @@ def clean_doc(body, flows, visual_label=None):
             block.drop_tree()
             continue
         _stand_alone(root, block, 'o_sdb_vis o_sdb_vis_%s_%s' % key, label)
+    seen = set()
+    for block in _blocks(root, 'o_sdb_video'):
+        key = _video_key(block)
+        label = key and key not in seen and video_label and video_label(key)
+        if not label:
+            block.drop_tree()
+            continue
+        seen.add(key)
+        _stand_alone(root, block, 'o_sdb_video o_sdb_video_%s' % key, label)
     return _inner(root), kept
 
 
 def doc_parts(body, flows):
     """A doc's text cut at its diagrams and visual blocks, for the page to draw:
     [{'html': Markup} | {'flow': {'key', 'name', 'steps', 'lines'}}
-     | {'visual': {'block', 'topic_id'}}]. A visual block holds no figures:
-    whoever shows the doc fills it from the topic's verified findings."""
+     | {'visual': {'block', 'topic_id'}} | {'video': {'id'}}]. A visual block
+    holds no figures: whoever shows the doc fills it from the topic's verified
+    findings. A video is filled in the same way, from its record."""
     flows = flows or {}
-    if not ((flows and 'o_sdb_flow' in (body or '')) or 'o_sdb_vis' in (body or '')):
+    if not ((flows and 'o_sdb_flow' in (body or '')) or 'o_sdb_vis' in (body or '') or 'o_sdb_video' in (body or '')):
         return [{'html': Markup(body)}] if html2plaintext(body or '').strip() else []
     root = _parse(body)
     parts, run = [], [root.text or '']
@@ -228,6 +246,7 @@ def doc_parts(body, flows):
     for child in root:
         key = _block_key(child) if 'o_sdb_flow' in (child.get('class') or '') else False
         visual = _visual_key(child) if 'o_sdb_vis' in (child.get('class') or '') else False
+        video = _video_key(child) if 'o_sdb_video' in (child.get('class') or '') else False
         if key and key in flows:
             close()
             parts.append({'flow': dict(flows[key], key=key, lines=flow_lines(flows[key]))})
@@ -236,20 +255,27 @@ def doc_parts(body, flows):
             close()
             parts.append({'visual': {'block': visual[0], 'topic_id': visual[1]}})
             run.append(child.tail or '')
+        elif video:
+            close()
+            parts.append({'video': {'id': video}})
+            run.append(child.tail or '')
         else:
             run.append(html.tostring(child, encoding='unicode'))
     close()
     return parts
 
 
-def doc_text(body, flows, visual_text=None):
+def doc_text(body, flows, visual_text=None, video_text=None):
     """A doc's text with each diagram written out as numbered steps where it
     stands. What the assistants read and what search looks through. A visual
-    block reads as whatever `visual_text(block, topic_id)` gives, or nothing."""
+    block reads as whatever `visual_text(block, topic_id)` gives, or nothing,
+    and a video as whatever `video_text(video_id)` gives."""
     chunks = []
     for part in doc_parts(body, flows):
         if 'visual' in part:
             chunks.append(visual_text(part['visual']['block'], part['visual']['topic_id']) if visual_text else '')
+        elif 'video' in part:
+            chunks.append(video_text(part['video']['id']) if video_text else '')
         else:
             chunks.append(flow_text(part['flow']) if 'flow' in part else html2plaintext(part['html']).strip())
     return "\n\n".join(chunk for chunk in chunks if chunk)
