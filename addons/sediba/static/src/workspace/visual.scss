@@ -121,6 +121,7 @@
     .o_sdb_video_pick {
         display: flex; flex-direction: column; gap: 6px; max-width: 760px;
         .o_sdb_input { flex: 0 0 auto; }
+        textarea.o_sdb_input { height: auto; min-height: 96px; }
         .o_sdb_btn { align-self: flex-start; margin-top: 6px; }
     }
     .o_sdb_editable .o_sdb_video { padding: 10px 14px; margin: 8px 0; border: 1px dashed var(--sdb-line); border-radius: 8px; background: var(--sdb-card); color: var(--sdb-muted); }
