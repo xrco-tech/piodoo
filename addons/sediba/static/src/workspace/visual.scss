@@ -111,6 +111,20 @@
         font-weight: 600;
         user-select: none;
     }
+    // A video in a doc
+    .o_sdb_videoblock {
+        align-self: stretch; width: 100%; max-width: 760px; margin: 4px 0 8px;
+        video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border: 1px solid var(--sdb-line); border-radius: 10px; background: #10244a; }
+        figcaption { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 8px; }
+        details { margin-top: 6px; summary { cursor: pointer; color: var(--sdb-muted); } p { margin: 6px 0 0; white-space: pre-line; } }
+    }
+    .o_sdb_video_pick {
+        display: flex; flex-direction: column; gap: 6px; max-width: 760px;
+        .o_sdb_input { flex: 0 0 auto; }
+        textarea.o_sdb_input { height: auto; min-height: 96px; }
+        .o_sdb_btn { align-self: flex-start; margin-top: 6px; }
+    }
+    .o_sdb_editable .o_sdb_video { padding: 10px 14px; margin: 8px 0; border: 1px dashed var(--sdb-line); border-radius: 8px; background: var(--sdb-card); color: var(--sdb-muted); }
     .o_sdb_vis_pick { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; .o_sdb_input { flex: 1 1 200px; min-height: 40px; } }
 
     @media (max-width: 767px) {

@@ -126,6 +126,10 @@ export class SedibaWorkspace extends Component {
             visual: true, // a topic's "What we know" as blocks, or as text
             visualKeys: [], // the visual blocks in the doc being written: "<block>_<topic id>"
             visualPick: { topic: "", block: "all" },
+            videoKeys: [], // the videos in the doc being written, by id
+            videoNames: {},
+            videoForm: { name: "", transcript: "" },
+            videoBusy: false,
             loading: true,
             browsing: false, // phone: the sidebar is open
         });
@@ -423,6 +427,10 @@ export class SedibaWorkspace extends Component {
         this.state.visualKeys = [...new Set(
             [...(data.body || "").matchAll(/o_sdb_vis_((?:all|tiles|bars|dates|orgs)_\d+)/g)].map((found) => found[1])
         )];
+        this.state.videoKeys = [...new Set([...(data.body || "").matchAll(/o_sdb_video_(\d+)/g)].map((found) => Number(found[1])))];
+        this.state.videoNames = Object.fromEntries(data.videos || []);
+        this.state.videoForm = { name: "", transcript: "" };
+        this.videoFile = null;
         const topics = (data.choices || {}).visual_topics || [];
         this.state.visualPick = { topic: topics.length ? String(topics[0][0]) : "", block: "all" };
         this.state.draft = data;
@@ -450,11 +458,11 @@ export class SedibaWorkspace extends Component {
 
     /** The doc's text with its diagram blocks made read-only, for the editor. */
     lockFlowBlocks(body) {
-        if (!body || !(body.includes("o_sdb_flow") || body.includes("o_sdb_vis"))) {
+        if (!body || !(body.includes("o_sdb_flow") || body.includes("o_sdb_vi"))) {
             return body;
         }
         const holder = new DOMParser().parseFromString(`<div>${body}</div>`, "text/html").body.firstChild;
-        for (const block of holder.querySelectorAll(".o_sdb_flow, .o_sdb_vis")) {
+        for (const block of holder.querySelectorAll(".o_sdb_flow, .o_sdb_vis, .o_sdb_video")) {
             block.setAttribute("contenteditable", "false");
         }
         return holder.innerHTML;
@@ -538,6 +546,109 @@ export class SedibaWorkspace extends Component {
             block.remove();
         }
         this.state.visualKeys = this.state.visualKeys.filter((other) => other !== key);
+        this.editorChanged();
+    }
+
+    // ── Videos in a doc ──────────────────────────────────────────────────────
+
+    videoLabel(id) {
+        return _t("Video: %s", this.state.videoNames[id] || _t("a video that is gone"));
+    }
+
+    onVideoFile(ev) {
+        this.videoFile = ev.target.files[0] || null;
+        if (this.videoFile && !this.state.videoForm.name) {
+            this.state.videoForm.name = this.videoFile.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ");
+        }
+    }
+
+    /** A still picture and the length, read from the file in the browser. Either may be missing. */
+    async videoStill(file) {
+        const url = URL.createObjectURL(file);
+        try {
+            const video = document.createElement("video");
+            video.muted = true;
+            video.preload = "auto";
+            const heard = (name) => new Promise((resolve, reject) => {
+                video.addEventListener(name, resolve, { once: true });
+                video.addEventListener("error", reject, { once: true });
+                browser.setTimeout(reject, 8000);
+            });
+            const loaded = heard("loadeddata");
+            video.src = url;
+            await loaded;
+            const seconds = Number.isFinite(video.duration) ? video.duration : 0;
+            const shown = heard("seeked");
+            video.currentTime = Math.min(2, (seconds || 4) / 2);
+            await shown;
+            const canvas = document.createElement("canvas");
+            const scale = Math.min(1, 1280 / (video.videoWidth || 1280));
+            canvas.width = Math.round((video.videoWidth || 1280) * scale);
+            canvas.height = Math.round((video.videoHeight || 720) * scale);
+            canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+            const poster = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.82));
+            return { poster, seconds };
+        } catch {
+            return { poster: null, seconds: 0 };
+        } finally {
+            URL.revokeObjectURL(url);
+        }
+    }
+
+    /** Upload the chosen file and put it on a line of its own after the cursor's line. */
+    async insertVideo() {
+        const form = this.state.videoForm;
+        if (!this.editor || !this.editor.editable || this.state.videoBusy) {
+            return;
+        }
+        if (!this.videoFile) {
+            this.notification.add(_t("Choose a video file first."), { type: "warning" });
+            return;
+        }
+        if (!form.name.trim()) {
+            this.notification.add(_t("Give the video a title first."), { type: "warning" });
+            return;
+        }
+        this.state.videoBusy = true;
+        try {
+            const { poster, seconds } = await this.videoStill(this.videoFile);
+            const data = new FormData();
+            data.append("csrf_token", odoo.csrf_token);
+            data.append("name", form.name.trim());
+            data.append("transcript", form.transcript || "");
+            data.append("seconds", String(seconds));
+            data.append("doc_id", String(this.state.draft.id || 0));
+            data.append("file", this.videoFile);
+            if (poster) {
+                data.append("poster", poster, "still.jpg");
+            }
+            const response = await browser.fetch("/library/video/upload", { method: "POST", body: data });
+            const answer = response.ok ? await response.json() : { error: _t("The video could not be uploaded. It may be too large.") };
+            if (answer.error) {
+                this.notification.add(answer.error, { type: "danger" });
+                return;
+            }
+            this.state.videoNames[answer.id] = answer.name;
+            const block = this.editor.editable.ownerDocument.createElement("div");
+            block.className = `o_sdb_video o_sdb_video_${answer.id}`;
+            block.setAttribute("contenteditable", "false");
+            block.textContent = this.videoLabel(answer.id);
+            this.placeBlock(block);
+            this.state.videoKeys.push(answer.id);
+            this.state.videoForm = { name: "", transcript: "" };
+            this.videoFile = null;
+            this.editorChanged();
+        } finally {
+            this.state.videoBusy = false;
+        }
+    }
+
+    removeVideo(id) {
+        const editable = this.editor && this.editor.editable;
+        for (const block of editable ? editable.querySelectorAll(`.o_sdb_video_${id}`) : []) {
+            block.remove();
+        }
+        this.state.videoKeys = this.state.videoKeys.filter((other) => other !== id);
         this.editorChanged();
     }
 

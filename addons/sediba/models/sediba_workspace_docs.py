@@ -175,6 +175,11 @@ class SedibaWorkspaceDocs(models.AbstractModel):
         app, a block with nothing to draw is left out."""
         parts = []
         for part in doc_parts(body, flows):
+            if 'video' in part:
+                video = self._video_part(part['video']['id'], space)
+                if video:
+                    parts.append({'video': video})
+                continue
             if 'visual' not in part:
                 parts.append(part)
                 continue
@@ -265,7 +270,7 @@ class SedibaWorkspaceDocs(models.AbstractModel):
                 questions = version.questions or [] if version else [
                     {'name': q.name, 'answer': q.answer} for q in doc.question_ids]
                 text = " ".join(filter(None, [
-                    source.name, source.summary, doc_text(source.body, source.flows),
+                    source.name, source.summary, doc_text(source.body, source.flows, video_text=self._video_text),
                     *[q.get('name') or '' for q in questions], *[q.get('answer') or '' for q in questions]]))
                 if search.lower() not in text.lower():
                     continue
@@ -370,6 +375,8 @@ class SedibaWorkspaceDocs(models.AbstractModel):
                 'visual_blocks': [list(item) for item in BLOCKS],
                 'visual_topics': [[t.id, t.name] for t in self.env['sediba.topic'].search([])],
             },
+            # The videos in its text, by id, for the editing page to name them.
+            'videos': [[v.id, v.name] for v in self.env['sediba.video'].sudo().search([('doc_id', '=', doc.id)])] if doc else [],
         }
 
     # ── Writes ───────────────────────────────────────────────────────────────
@@ -386,7 +393,8 @@ class SedibaWorkspaceDocs(models.AbstractModel):
         name = (vals.get('name') or '').strip()
         if not name:
             raise UserError(_("Give the doc a title first."))
-        body, flows = clean_doc(vals.get('body') or '', vals.get('flows'), self._visual_label)
+        body, flows = clean_doc(vals.get('body') or '', vals.get('flows'), self._visual_label,
+                                lambda video_id: self._video_label(video_id, doc))
         record = {
             'name': name,
             'summary': (vals.get('summary') or '').strip() or False,
@@ -411,6 +419,7 @@ class SedibaWorkspaceDocs(models.AbstractModel):
         else:
             record['question_ids'] = [(0, 0, dict(q, sequence=i)) for i, q in enumerate(questions)]
             doc = Doc.create(record)
+        self._video_claim(doc)
         if publish:
             doc.action_publish()
         return doc.id

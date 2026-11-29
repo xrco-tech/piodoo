@@ -40,6 +40,10 @@ class SedibaShare(models.AbstractModel):
         for part in parts:
             if part.get('html'):
                 part['html'] = self._doc_page_pictures(doc, part['html'])
+            elif part.get('video'):
+                # The still is written into the page: the PDF maker fetches nothing.
+                video = self.env['sediba.video'].sudo().browse(part['video']['id'])
+                part['video']['still'] = video.poster and 'data:image/jpeg;base64,%s' % video.poster.decode() or False
         return {
             'name': source.name,
             'icon': self._doc_page_icon(doc),
@@ -119,7 +123,12 @@ class SedibaShare(models.AbstractModel):
         doc = self.env['sediba.doc'].sudo().search([('share_token', '=', token)], limit=1)
         if not doc:
             return False
-        return self.sudo()._doc_page_values(doc, doc._shown_outside(), outside=True)
+        values = self.sudo()._doc_page_values(doc, doc._shown_outside(), outside=True)
+        for part in values['parts']:
+            if part.get('video'):
+                # Only this link opens the file, and only while the link is on.
+                part['video']['url'] = '/library/shared/%s/video/%d' % (token, part['video']['id'])
+        return values
 
     @api.model
     def _doc_page_html(self, values, pdf_url=False, for_pdf=False):

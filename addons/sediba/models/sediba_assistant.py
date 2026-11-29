@@ -97,7 +97,8 @@ class SedibaAssistant(models.AbstractModel):
             'under': doc.parent_id and doc.parent_id._published().name or '',
             'summary': version.summary or '',
             # Flow diagrams are written out as numbered steps where they stand.
-            'text': doc_text(version.body, version.flows, self._visual_text(public)),
+            'text': doc_text(version.body, version.flows, self._visual_text(public),
+                             self.env['sediba.workspace']._video_text),
             'questions': questions,
             'published': version.published_on.date().isoformat(),
         }
