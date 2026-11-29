@@ -52,7 +52,8 @@ class TestSedibaVideo(DocsCase):
         text = doc_text(doc.body, doc.flows, video_text=self.Ws._video_text)
         self.assertIn('Video: Publish a doc', text)
         self.assertIn('Choose the plus beside Company docs.', text)
-        self.assertTrue(self.Ws.ws_docs('plus beside')['doc_rows'])
+        self.assertEqual(self.Ws.ws_docs('plus beside')['total'], 1)
+        self.assertEqual(self.Ws.ws_docs('nothing says this')['total'], 0)
 
     def test_an_app_plays_it_only_while_the_published_text_shows_it(self):
         video = self._video()

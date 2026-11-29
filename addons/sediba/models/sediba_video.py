@@ -11,7 +11,7 @@ import base64
 import re
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 VIDEO_TYPES = ('video/mp4', 'video/webm')
 VIDEO_BYTES = 60 * 1024 * 1024
@@ -137,7 +137,10 @@ class SedibaWorkspaceVideo(models.AbstractModel):
             return False
         if not video.doc_id:
             return video if video.create_uid == self.env.user else False
-        doc = self.env['sediba.doc'].browse(video.doc_id.id).exists() & self._docs(space)
+        try:
+            doc = self.env['sediba.doc'].browse(video.doc_id.id).exists() & self._docs(space)
+        except AccessError:
+            return False
         if not doc:
             return False
         if space and video.id not in video_ids(doc._published().body):
