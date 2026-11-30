@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Chat2Work',
-    'version': '18.0.1.27.2',
+    'version': '18.0.1.28.0',
     'category': 'Human Resources/Recruitment',
     'summary': 'Job openings, interview slots and bookings for the Chat2Work service',
     'description': """
@@ -19,6 +19,10 @@ same flow runs on WhatsApp (buttons and lists), started by "Hi Chat2Work".
 Every new profile gets a personal CV link (/cv/<token>) to upload a CV, build
 a standard PDF CV with a guided form, or ask an agent for help. USSD sign-ups
 receive it by WhatsApp template or SMS, with SMS as the fallback.
+
+The guided form also exists as a form inside WhatsApp (a Meta Flow named
+chat2work_cv_form). It is created as a draft; once an administrator publishes
+it on Meta, WhatsApp sign-ups get it in the chat and receive their CV there.
     """,
     'author': 'XR Co.',
     'website': 'https://github.com/xrco-tech/piodoo',

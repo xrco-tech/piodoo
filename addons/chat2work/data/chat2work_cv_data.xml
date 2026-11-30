@@ -87,4 +87,6 @@
             <field name="description">"What happens next" once a candidate's CV is in. {{1}} is the first name.</field>
         </record>
     </data>
+    <!-- Build my CV as a form inside WhatsApp: kept as a draft until an administrator publishes it on Meta. -->
+    <function model="chat2work.candidate" name="_c2w_ensure_cv_form"/>
 </odoo>

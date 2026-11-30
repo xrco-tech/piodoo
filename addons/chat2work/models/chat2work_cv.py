@@ -243,7 +243,10 @@ class Chat2workCandidateCv(models.Model):
         })
         self._c2w_touch()
         # Replacing a CV doesn't change cv_state, so tracking alone would miss it.
-        if self.env.context.get('c2w_cv_source') == 'whatsapp':
+        if self.env.context.get('c2w_cv_source') == 'wa_form':
+            self.sudo().message_post(body="CV built with the WhatsApp form: %s" % filename)
+            self._c2w_log_event('whatsapp', 'inbound', 'Built a CV with the WhatsApp form: %s' % filename)
+        elif self.env.context.get('c2w_cv_source') == 'whatsapp':
             self.sudo().message_post(body="CV received on WhatsApp: %s" % filename)
             self._c2w_log_event('whatsapp', 'inbound', 'Sent a CV on WhatsApp: %s' % filename)
         else:

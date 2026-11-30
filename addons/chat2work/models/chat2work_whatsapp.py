@@ -407,6 +407,8 @@ class WhatsAppChatbotMessageChat2work(models.Model):
                 Session = self.env['chat2work.wa.session'].sudo()
                 if wa_message.message_type in ('document', 'image') and Session.wa_take_cv(wa_message, value_data):
                     return
+                if Session.wa_take_cv_form(webhook_message, value_data):
+                    return
                 if Session.wa_handle(webhook_message, value_data):
                     redact_id_numbers(wa_message)
                     return
