@@ -1630,6 +1630,59 @@ class WhatsAppFlow(models.Model):
             'system parameters',
         )
 
+    @staticmethod
+    def _meta_error(response):
+        """What Meta said went wrong, in one string."""
+        try:
+            data = response.json() if response.text else {}
+        except ValueError:
+            data = {}
+        error = data.get('error') or {}
+        parts = [error.get('error_user_title'), error.get('error_user_msg'), error.get('message')]
+        text = '. '.join(dict.fromkeys(p for p in parts if p)) or (response.text or '')[:300]
+        code = error.get('code')
+        return '%s (code %s)' % (text, code) if code else text or 'HTTP %s' % response.status_code
+
+    def _upload_flow_json(self, access_token, flow_data):
+        """Send the form's screens to Meta. Returns (ok, what went wrong).
+
+        Meta keeps a form's content as a file beside the form, `flow.json`.
+        Creating a form does not take the content, and neither does changing
+        the form's name or status: only this upload does. Meta checks the
+        file as it arrives and answers with what it found."""
+        self.ensure_one()
+        url = f"https://graph.facebook.com/v18.0/{self.flow_id_meta}/assets"
+        response = requests.post(
+            url, headers={'Authorization': f'Bearer {access_token}'},
+            data={'name': 'flow.json', 'asset_type': 'FLOW_JSON'},
+            files={'file': ('flow.json', json.dumps(flow_data).encode('utf-8'), 'application/json')},
+            timeout=60)
+        try:
+            data = response.json() if response.text else {}
+        except ValueError:
+            data = {}
+        if response.status_code != 200 or data.get('error'):
+            return False, "Meta did not take the form's content: %s" % self._meta_error(response)
+        problems = data.get('validation_errors') or []
+        if problems:
+            lines = []
+            for problem in problems[:15]:
+                where = problem.get('line_start')
+                lines.append('- %s%s' % (problem.get('message') or problem.get('error') or 'Unknown problem',
+                                         ' (line %s)' % where if where else ''))
+            return False, "Meta found problems in the form:\n%s" % '\n'.join(lines)
+        return True, ''
+
+    def _meta_flow_status(self, access_token):
+        """The form's status as Meta has it now, or 'UNKNOWN'."""
+        self.ensure_one()
+        response = requests.get(
+            f"https://graph.facebook.com/v18.0/{self.flow_id_meta}?fields=id,name,status",
+            headers={'Authorization': f'Bearer {access_token}'}, timeout=30)
+        if response.status_code != 200:
+            return 'UNKNOWN'
+        return (response.json() or {}).get('status', 'UNKNOWN')
+
     def action_create_flow_meta(self):
         """
         Create flow in Meta WhatsApp Business API.
@@ -1685,7 +1738,6 @@ class WhatsAppFlow(models.Model):
                 'name': self.name,
                 'categories': [self.category] if self.category else ['LEAD_GENERATION'],
                 'endpoint_uri': '',  # Can be set for dynamic flows
-                'json_flow': flow_data,
             }
             
             # API endpoint
@@ -1720,7 +1772,22 @@ class WhatsAppFlow(models.Model):
                 })
                 
                 _logger.info(f"Flow created successfully. Flow ID: {flow_id}")
-                
+
+                # Meta makes the form with a placeholder screen. The screens
+                # built here go up as a separate file.
+                uploaded, problem = self._upload_flow_json(access_token, flow_data)
+                if not uploaded:
+                    return {
+                        'type': 'ir.actions.client',
+                        'tag': 'display_notification',
+                        'params': {
+                            'title': 'Created, but its screens are not on Meta yet',
+                            'message': f'Flow ID: {flow_id}. {problem}\n\nFix this, then choose Publish to send the screens again.',
+                            'type': 'warning',
+                            'sticky': True,
+                        }
+                    }
+
                 return {
                     'type': 'ir.actions.client',
                     'tag': 'display_notification',
@@ -1882,132 +1949,60 @@ class WhatsAppFlow(models.Model):
                     }
                 }
 
-            # Prepare headers for API calls
-            headers = {
-                'Authorization': f'Bearer {access_token}',
-                'Content-Type': 'application/json',
-            }
-            flow_url = f"https://graph.facebook.com/v18.0/{self.flow_id_meta}"
+            def failed(title, message):
+                return {
+                    'type': 'ir.actions.client',
+                    'tag': 'display_notification',
+                    'params': {'title': title, 'message': message, 'type': 'danger', 'sticky': True},
+                }
 
-            # Filter flow_data to only include fields allowed in json_flow.
-            # Meta accepts version + screens; everything else is metadata
-            # that lives at the flow record level, not inside json_flow.
-            filtered_flow_data = {
-                'version': flow_data.get('version'),
-                'screens': flow_data.get('screens', []),
-            }
-
-            # Build payload.
-            # - DRAFT (first publish): include status=PUBLISHED so Meta
-            #   updates the JSON *and* promotes it in one call.
-            # - PUBLISHED (update in place): send only json_flow. Meta
-            #   accepts updates on published flows by creating a new
-            #   preview version that ships on next customer session.
+            # 1. The screens. Changing a published form's screens puts it
+            #    back to a draft on Meta until it is published again.
             is_update = current_status == 'PUBLISHED'
-            _logger.info(
-                "%s flow %s",
-                "Updating already-published" if is_update else "Publishing",
-                self.flow_id_meta,
-            )
-            publish_payload = {'json_flow': filtered_flow_data}
-            if not is_update:
-                publish_payload['status'] = 'PUBLISHED'
+            uploaded, problem = self._upload_flow_json(access_token, flow_data)
+            if not uploaded:
+                _logger.error("Flow %s not published: %s", self.flow_id_meta, problem)
+                return failed('Not published', problem)
 
-            # Add name and category if specified
-            if self.name:
-                publish_payload['name'] = self.name
-            if self.category:
-                publish_payload['categories'] = [self.category]
-            
-            _logger.debug(f"Publish URL: {flow_url}")
-            _logger.debug(f"Publish payload keys: {list(publish_payload.keys())}")
-            _logger.debug(f"Filtered flow data keys: {list(filtered_flow_data.keys())}")
-            _logger.debug(f"Number of screens: {len(filtered_flow_data.get('screens', []))}")
-            response = requests.post(flow_url, headers=headers, json=publish_payload, timeout=30)
-            
-            if response.status_code == 200:
-                response_data = response.json()
-                # Update Odoo's cached status only when transitioning.
-                if not is_update:
-                    self.write({'status': 'PUBLISHED'})
-                _logger.info(
-                    "Flow %s successfully. Response: %s",
-                    "updated" if is_update else "published",
-                    response_data,
-                )
-                return {
-                    'type': 'ir.actions.client',
-                    'tag': 'display_notification',
-                    'params': {
-                        'title': 'Update pushed' if is_update else 'Success',
-                        'message': (
-                            "Changes uploaded to Meta. The new version will "
-                            "ship to users on their next session."
-                            if is_update else
-                            "Flow published successfully! It can now be used "
-                            "in approved templates."
-                        ),
-                        'type': 'success',
-                        'sticky': False,
-                    }
+            # 2. Publish. This is its own request: a status sent along with
+            #    the form's name or screens is ignored.
+            response = requests.post(
+                f"https://graph.facebook.com/v18.0/{self.flow_id_meta}/publish",
+                headers={'Authorization': f'Bearer {access_token}'}, timeout=30)
+            if response.status_code != 200:
+                problem = self._meta_error(response)
+                _logger.error("Failed to publish flow %s: %s", self.flow_id_meta, problem)
+                return failed('Not published', (
+                    f"Meta did not publish the form: {problem}\n\n"
+                    "Common causes: the business is not verified in Meta Business Manager, "
+                    "or the phone number's display name is not approved."))
+
+            # 3. Say it is published only when Meta says so.
+            status_now = self._meta_flow_status(access_token)
+            if status_now != 'PUBLISHED':
+                return failed('Not published', (
+                    f"Meta took the request but still shows the form as {status_now}. "
+                    "Open it in Meta's WhatsApp Manager to see why."))
+            if self.status != 'PUBLISHED':
+                self.write({'status': 'PUBLISHED'})
+            _logger.info("Flow %s %s", self.flow_id_meta, "updated" if is_update else "published")
+            return {
+                'type': 'ir.actions.client',
+                'tag': 'display_notification',
+                'params': {
+                    'title': 'Update pushed' if is_update else 'Success',
+                    'message': (
+                        "Changes uploaded to Meta and published. People see the new "
+                        "version the next time they open the form."
+                        if is_update else
+                        "Flow published successfully! It can now be used "
+                        "in approved templates."
+                    ),
+                    'type': 'success',
+                    'sticky': False,
                 }
-            else:
-                error_data = response.json() if response.text else {}
-                error_info = error_data.get('error', {})
-                error_message = error_info.get('message', response.text)
-                error_code = error_info.get('code', 'Unknown')
-                error_subcode = error_info.get('error_subcode', '')
-                error_data_details = error_info.get('error_data', {})
-                error_user_title = error_info.get('error_user_title', '')
-                error_user_msg = error_info.get('error_user_msg', '')
-                
-                _logger.error(f"Failed to publish flow: {response.status_code} - {error_message} (Code: {error_code}, Subcode: {error_subcode})")
-                _logger.error(f"Full error response: {json.dumps(error_data, indent=2)}")
-                
-                # Log the raw response for debugging
-                _logger.error(f"Raw response text: {response.text}")
-                
-                # Provide more helpful error message based on error code and subcode
-                if error_code == 100:
-                    if error_subcode == 4233023:
-                        detailed_msg = (
-                            f"Invalid parameter error. Common causes:\n"
-                            f"1. Flow JSON has validation errors - check all required fields are present\n"
-                            f"2. Business account is not fully verified in Meta Business Manager\n"
-                            f"3. Phone number display name is not approved\n"
-                            f"4. Flow contains unsupported components or invalid values\n\n"
-                            f"Error details: {error_message}"
-                        )
-                    else:
-                        detailed_msg = f"Validation error: {error_message}. Ensure flow is in DRAFT status and has no validation errors."
-                    
-                    # Add error_data details if available
-                    if error_data_details:
-                        detailed_msg += f"\n\nAdditional details: {json.dumps(error_data_details, indent=2)}"
-                elif 'parameter' in error_message.lower():
-                    detailed_msg = f"Invalid parameter: {error_message}. Check that flow JSON is valid and all required fields are present."
-                elif 'integrity' in error_message.lower() or 'verification' in error_message.lower():
-                    detailed_msg = (
-                        f"Integrity/Verification error: {error_message}\n\n"
-                        f"Please ensure:\n"
-                        f"1. Your WhatsApp Business Account is fully verified in Meta Business Manager\n"
-                        f"2. Your phone number's display name is approved\n"
-                        f"3. Your business verification is complete"
-                    )
-                else:
-                    detailed_msg = f"{error_message} (Error Code: {error_code})"
-                
-                return {
-                    'type': 'ir.actions.client',
-                    'tag': 'display_notification',
-                    'params': {
-                        'title': 'Error',
-                        'message': f'Failed to publish flow: {detailed_msg}',
-                        'type': 'danger',
-                        'sticky': True,
-                    }
-                }
-                
+            }
+
         except Exception as e:
             _logger.error(f"Error publishing flow: {e}", exc_info=True)
             return {
