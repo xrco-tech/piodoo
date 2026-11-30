@@ -26,12 +26,13 @@ class ExecutorService(models.AbstractModel):
     @api.model
     def on_inbound(self, channel_code, source_model, source_id,
                    wa_id, body, at=None, external_session_id=None,
-                   partner=None, conversation=None):
+                   partner=None, conversation=None, form=None):
         """Handle an inbound message from a channel adapter. Returns the
         interaction it logged, or nothing when no bot takes the message.
 
         A channel that has already worked out who sent the message, or which
-        conversation it belongs to, passes `partner` and `conversation`."""
+        conversation it belongs to, passes `partner` and `conversation`.
+        A filled-in form comes as `form`, its answers as {name: value}."""
         channel = self.env['comm.channel'].get_by_code(channel_code)
         if not channel:
             _logger.info('No comm.channel for code=%s', channel_code)
@@ -74,8 +75,8 @@ class ExecutorService(models.AbstractModel):
         # question has not asked it yet: the keyword that started it is not
         # the answer.
         if conversation.current_step_id and conversation.current_step_id.kind in (
-                'menu', 'input') and conversation.lifecycle_state == 'waiting':
-            self._handle_input(conversation, leg, body)
+                'menu', 'input', 'form') and conversation.lifecycle_state == 'waiting':
+            self._handle_input(conversation, leg, body, form=form)
         else:
             # No pending input — advance from entry or current step
             self.advance(conversation, leg)
@@ -120,7 +121,7 @@ class ExecutorService(models.AbstractModel):
                 # conversation stops to wait for the answer.
                 conversation.current_step_id = next_step
                 continue
-            if step.kind in ('menu', 'input', 'wait'):
+            if step.kind in ('menu', 'input', 'form', 'wait'):
                 conversation.lifecycle_state = 'waiting'
             break
 
@@ -148,6 +149,43 @@ class ExecutorService(models.AbstractModel):
     def _execute_input(self, step, conversation, leg):
         self._render_and_send(step, conversation, leg)
         return step  # stay here, waiting
+
+    # form: send the message that opens the form + wait for the answers
+    def _execute_form(self, step, conversation, leg):
+        channel = leg.channel_id if leg else conversation.primary_channel_id
+        if not self._step_form(step, channel):
+            # No forms on this channel, or no form to send: go where the
+            # step says, else carry on as if the step were not there.
+            return step.on_unsupported_step_id or step.next_step_id
+        self._render_and_send(step, conversation, leg)
+        return step  # stay here, waiting
+
+    def _step_form(self, step, channel):
+        """The form this step sends on this channel, as the channel's
+        adapter describes it, or nothing when the channel has no forms or
+        the step has no form that can be sent."""
+        adapter = self._get_adapter(channel)
+        if not adapter or not hasattr(adapter, 'step_form'):
+            return None
+        return adapter().step_form(self.env, step) or None
+
+    @api.model
+    def form_token(self, conversation, step):
+        """What a form is sent with, so its answers find their way back to
+        this conversation at this step."""
+        return 'flowstep:%s:%s' % (conversation.id or 0, step.id)
+
+    @api.model
+    def form_token_target(self, token):
+        """The (conversation, step) a returned form belongs to; both empty
+        when the form was not sent by a flow."""
+        Conversation, Step = self.env['comm.conversation'], self.env['comm.bot.step']
+        parts = (token or '').split(':')
+        if len(parts) != 3 or parts[0] != 'flowstep' \
+                or not parts[1].isdigit() or not parts[2].isdigit():
+            return Conversation, Step
+        return (Conversation.sudo().browse(int(parts[1])).exists(),
+                Step.sudo().browse(int(parts[2])).exists())
 
     # condition: no output; branch by evaluating expression
     def _execute_condition(self, step, conversation, leg):
@@ -345,9 +383,23 @@ class ExecutorService(models.AbstractModel):
         return step  # yield
 
     # ---------- Input handling ----------
-    def _handle_input(self, conversation, leg, body):
+    def _handle_input(self, conversation, leg, body, form=None):
         step = conversation.current_step_id
         state = dict(conversation.state or {})
+
+        if step.kind == 'form':
+            if form is None:
+                # Something typed while the form is still open: send the
+                # form again, the flow carries on only with its answers.
+                self.advance(conversation, leg)
+                return
+            if step.input_save_to:
+                state[step.input_save_to] = dict(form)
+                conversation.state = state
+            conversation.current_step_id = step.next_step_id
+            conversation.lifecycle_state = 'open'
+            self.advance(conversation, leg)
+            return
 
         if step.kind == 'menu':
             option = self._match_option(step, body, conversation)

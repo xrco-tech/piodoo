@@ -554,3 +554,107 @@ class TestSedibaFlows(TransactionCase):
             self.Flows.connect_channel(self.flow_id, self.wa.id, 1, True)
         data = self.Flows.load(self.flow_id)
         self.assertTrue(all('options' in c for c in data['flow']['connections']))
+
+    # ── Form step ────────────────────────────────────────────────────────
+
+    class _Forms:
+        """A stand-in for a channel adapter that can send forms. The chosen
+        form of each step is kept here, not in the database."""
+        chosen = {}
+        all_forms = [
+            {'id': 7, 'name': 'details', 'ready': True, 'fields': ['town', 'age']},
+            {'id': 8, 'name': 'draft one', 'ready': False, 'fields': []},
+        ]
+
+        def forms(self, env):
+            return list(self.all_forms)
+
+        def step_form_id(self, env, step):
+            return self.chosen.get(step.id, False)
+
+        def step_form(self, env, step):
+            form = next((f for f in self.all_forms
+                         if f['id'] == self.chosen.get(step.id)), None)
+            return form if form and form['ready'] else None
+
+        def set_step_form(self, env, step, form_id):
+            self.chosen[step.id] = form_id
+
+    def _with_forms(self):
+        """WhatsApp can send forms for the rest of this test; no other
+        channel can."""
+        self._Forms.chosen = {}
+        registry = 'odoo.addons.comm_chatbot.models.runtime.adapter_registry._ADAPTERS'
+        patcher = patch.dict(registry, {'whatsapp': self._Forms}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _form_step(self):
+        entry = self.bot.entry_step_id
+        data = self.Flows.add_step(self.flow_id, entry.id)
+        after = self.env['comm.bot.step'].browse(data['new_id'])
+        self.Flows.save_step(after.id, {'name': 'After', 'body': 'Thanks {{state.details.town}}'})
+        other = self.env['comm.bot.step'].browse(
+            self.Flows.add_step(self.flow_id, after.id)['new_id'])
+        self.Flows.save_step(other.id, {'name': 'Ask instead', 'kind': 'input',
+                                        'body': 'Which town?', 'next_id': False})
+        after.next_step_id = False
+        return entry, after, other
+
+    def test_form_step_is_saved_and_comes_out_per_channel(self):
+        self._with_forms()
+        entry, after, other = self._form_step()
+        data = self.Flows.save_step(entry.id, {
+            'kind': 'form', 'body': 'A few questions', 'form_key': 'whatsapp:7',
+            'form_button': 'Fill in', 'save_to': 'details', 'unsupported_id': other.id,
+            'form_prefill': [{'name': 'name', 'value': '{{contact.name}}'},
+                             {'name': ' ', 'value': 'dropped'}]})
+        self.assertEqual([f['key'] for f in data['forms']], ['whatsapp:7', 'whatsapp:8'])
+        step = self._step(data, entry.id)
+        self.assertEqual((step['form_key'], step['form_button'], step['unsupported_id']),
+                         ('whatsapp:7', 'Fill in', other.id))
+        self.assertEqual(step['form_prefill'], [{'name': 'name', 'value': '{{contact.name}}'}])
+        self.assertEqual(step['out']['whatsapp']['state'], 'ok')
+        self.assertEqual(step['out']['whatsapp']['options'], ['Fill in'])
+        self.assertEqual(step['out']['ussd']['state'], 'skip')
+        self.assertIn('Ask instead', step['out']['ussd']['how'])
+
+    def test_form_step_warns_until_it_can_be_sent(self):
+        self._with_forms()
+        entry = self.bot.entry_step_id
+        data = self.Flows.save_step(entry.id, {'kind': 'form', 'body': 'A few questions'})
+        out = self._step(data, entry.id)['out']['whatsapp']
+        self.assertEqual((out['state'], out['note']), ('warn', 'Choose the form this step opens.'))
+        data = self.Flows.save_step(entry.id, {'form_key': 'whatsapp:8'})
+        out = self._step(data, entry.id)['out']['whatsapp']
+        self.assertEqual(out['state'], 'warn')
+        self.assertIn('not published', out['note'])
+        data = self.Flows.save_step(entry.id, {'form_key': 'whatsapp:7', 'body': ''})
+        self.assertEqual(self._step(data, entry.id)['out']['whatsapp']['state'], 'warn')
+
+    def test_try_it_fills_in_the_form(self):
+        self._with_forms()
+        entry, after, other = self._form_step()
+        self.Flows.save_step(entry.id, {
+            'kind': 'form', 'body': 'A few questions', 'form_key': 'whatsapp:7',
+            'form_button': 'Fill in', 'save_to': 'details', 'unsupported_id': other.id})
+        res = self.Flows.try_start(self.flow_id, 'whatsapp')
+        self.assertEqual(res['waiting'], 'form')
+        self.assertEqual(res['form'], {'name': 'details', 'fields': ['town', 'age']})
+        self.assertEqual(res['messages'][-1]['button'], 'Fill in')
+        # Typing instead of filling in: the form is sent again.
+        res = self.Flows.try_reply(res['session_id'], 'hello')
+        self.assertEqual(res['waiting'], 'form')
+        res = self.Flows.try_form(res['session_id'], {'town': 'Durban', 'age': '31'})
+        self.assertEqual(res['messages'][-1]['body'], 'Thanks Durban')
+        self.assertEqual(res['variables'], {})
+        self.assertEqual(res['answers'], [{'name': 'details.town', 'value': 'Durban'},
+                                          {'name': 'details.age', 'value': '31'}])
+        # Changing the contact mid-walk keeps the answers.
+        res = self.Flows.try_apply(res['session_id'], 'Thabo', '', {})
+        self.assertEqual(len(res['answers']), 2)
+        self.Flows.try_stop(res['session_id'])
+        # On a channel with no forms the walk goes the other way.
+        res = self.Flows.try_start(self.flow_id, 'ussd')
+        self.assertEqual((res['waiting'], res['messages'][-1]['body']), ('input', 'Which town?'))
+        self.Flows.try_stop(res['session_id'])

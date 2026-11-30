@@ -4,6 +4,7 @@ $o-sfl-kinds: (
     message: (#e8f0fe, #93c5fd, #1e40af),
     menu: (#ecfeff, #67e8f9, #155e75),
     input: (#f5f3ff, #c4b5fd, #5b21b6),
+    form: (#fdf2f8, #f9a8d4, #9d174d),
     condition: (#fffbeb, #fcd34d, #92400e),
     action: (#f3f4f6, #9ca3af, #374151),
     llm: (#f0fdf4, #86efac, #166534),
@@ -1014,6 +1015,17 @@ textarea.o_sfl_input { resize: vertical; }
     color: #4b5563;
     font-size: 12px;
     font-style: italic;
+}
+
+// The button that opens a form, under its message in Try it.
+.o_sfl_as_form_button {
+    display: block;
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid rgba(0, 0, 0, 0.12);
+    color: #0b6e4f;
+    font-weight: 600;
+    text-align: center;
 }
 
 // The step's uploaded picture in the panel.

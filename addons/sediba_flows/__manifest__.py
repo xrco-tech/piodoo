@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Interaction Flows',
-    'version': '18.0.1.17.1',
+    'version': '18.0.1.18.0',
     'category': 'Communications',
     'summary': 'Design a conversation once and run it on any connected channel',
     'description': """
@@ -12,7 +12,7 @@ A flow builder that is its own app and is not tied to any one channel.
 - Flows: every flow in one list, with the channels it runs on, its number of
   steps and whether it is live.
 - Builder: steps are cards on a canvas that place themselves. A step is
-  written once (Message, Menu, Question, Condition, Action, AI reply,
+  written once (Message, Menu, Question, Form, Condition, Action, AI reply,
   Hand-over, Go to flow, Wait, End); you say which step comes next, you never
   draw lines.
 - How it comes out: for the selected step, what each channel of the flow will

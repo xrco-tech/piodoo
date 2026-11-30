@@ -2,7 +2,10 @@
 """Fork inbound whatsapp.message into the comm_chatbot executor for bots
 owned by the new engine. Old engine handles the rest (grandfather)."""
 import logging
+import re
 from odoo import models, api
+
+from .adapter import form_answers
 
 _logger = logging.getLogger(__name__)
 
@@ -17,6 +20,13 @@ class WhatsappMessage(models.Model):
         Executor = self.env['comm.chatbot.executor']
         for msg in records:
             if not msg.is_incoming:
+                continue
+            token, answers = form_answers(msg)
+            if token is not None:
+                # A filled-in form is never typed text: it goes to the flow
+                # that sent it, at the step that still waits for it, and to
+                # nothing else here.
+                self._route_form_answers(msg, token, answers)
                 continue
             # A message starts only a bot connected to the number it came in
             # on (the default number when the message does not say which).
@@ -46,6 +56,35 @@ class WhatsappMessage(models.Model):
                 _logger.warning('New-engine WA route failed for msg %s: %s',
                                 msg.id, e)
         return records
+
+    def _route_form_answers(self, msg, token, answers):
+        Executor = self.env['comm.chatbot.executor']
+        conversation, step = Executor.form_token_target(token)
+        if not conversation or not step or conversation.current_step_id != step \
+                or conversation.lifecycle_state != 'waiting' \
+                or conversation.primary_channel_id.code != 'whatsapp':
+            return
+        # Only the person the form was sent to can answer it.
+        partner = conversation.partner_id
+        digits = lambda number: re.sub(r'[^0-9]', '', number or '')
+        if not digits(msg.wa_id) or digits(msg.wa_id) not in (
+                digits(partner.whatsapp_id), digits(partner.mobile)):
+            return
+        try:
+            Executor.on_inbound(
+                channel_code='whatsapp',
+                source_model='whatsapp.message',
+                source_id=msg.id,
+                wa_id=msg.wa_id,
+                body=msg.message_body or '',
+                at=msg.message_timestamp,
+                external_session_id=msg.wa_id,
+                conversation=conversation,
+                form=answers,
+            )
+        except Exception as e:
+            _logger.warning('Form answers of msg %s did not reach the flow: %s',
+                            msg.id, e)
 
     @api.model
     def _find_open_new_engine_conversation(self, wa_id):

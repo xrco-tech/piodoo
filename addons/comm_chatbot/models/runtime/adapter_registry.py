@@ -33,6 +33,18 @@ Adapter contract (implement in a channel module):
             # read: the number it sends from, what starts it. A list of
             # {'text': str, 'ok': bool}; ok=False marks a line that says
             # something is missing or not connected.
+
+        def forms(self, env) -> list:                 # optional, with the
+        def step_form(self, env, step) -> dict:       # two below: a channel
+        def set_step_form(self, env, step, form_id):  # that can send forms
+            # forms: every form the channel has, as {'id', 'name',
+            # 'ready': bool, 'fields': [names of the answers]}.
+            # step_form: the form a step sends, the same dict, or None when
+            # it has none that can be sent. set_step_form: choose it.
+            # The step's message comes to send() with payload['form'] =
+            # {'button', 'data', 'token'}; the answers go back to the
+            # executor's on_inbound(form={...}) for the conversation and
+            # step that executor.form_token_target(token) names.
 """
 from odoo import models, api
 

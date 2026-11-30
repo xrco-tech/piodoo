@@ -29,6 +29,7 @@ const KINDS = [
     ["message", _t("Message"), "fa-comment-o"],
     ["menu", _t("Menu"), "fa-list-ul"],
     ["input", _t("Question"), "fa-question-circle-o"],
+    ["form", _t("Form"), "fa-list-alt"],
     ["condition", _t("Condition"), "fa-code-fork"],
     ["action", _t("Action"), "fa-bolt"],
     ["llm", _t("AI reply"), "fa-magic"],
@@ -76,9 +77,9 @@ const ZOOM_MAX = 2;
 
 const BRANCHING = ["menu", "condition"];
 // Kinds with a text the contact reads or hears.
-const SPEAKS = ["message", "menu", "input"];
+const SPEAKS = ["message", "menu", "input", "form"];
 // Kinds followed by one "then" step.
-const HAS_THEN = ["message", "input", "action", "llm", "wait", "jump", "channel_switch", "set_variable"];
+const HAS_THEN = ["message", "input", "form", "action", "llm", "wait", "jump", "channel_switch", "set_variable"];
 
 /** Where each step leads, with the answer that leads there, if any. */
 function leadsTo(step) {
@@ -103,7 +104,12 @@ function leadsTo(step) {
     if (step.kind === "jump") {
         next = step.jump_bot_id ? (step.jump_return ? step.next_id : false) : step.jump_step_id || step.next_id;
     }
-    return next ? [{ id: next, label: step.kind === "jump" && step.jump_bot_id ? _t("when it ends") : "" }] : [];
+    const leads = next ? [{ id: next, label: step.kind === "jump" && step.jump_bot_id ? _t("when it ends") : "" }] : [];
+    // A form also leads somewhere on the channels that have no forms.
+    if (step.kind === "form" && step.unsupported_id && step.unsupported_id !== next) {
+        leads.push({ id: step.unsupported_id, label: _t("no forms here") });
+    }
+    return leads;
 }
 
 /**
@@ -289,6 +295,7 @@ export class SedibaFlows extends Component {
         this.dialog = useService("dialog");
         this.notification = useService("notification");
         this.KINDS = KINDS;
+        this.SPEAKS = SPEAKS;
         this.INPUT_TYPES = INPUT_TYPES;
         this.edits = 0;
         this.simInput = useRef("simInput");
@@ -763,7 +770,7 @@ export class SedibaFlows extends Component {
 
     /** Only steps that say something are counted; the others send nothing to count. */
     hasUsage(step) {
-        return ["message", "menu", "input", "handoff", "llm", "channel_switch"].includes(step.kind);
+        return ["message", "menu", "input", "form", "handoff", "llm", "channel_switch"].includes(step.kind);
     }
 
     /** Contacts this step was reached by, as a share of the most-reached step. */
@@ -960,6 +967,10 @@ export class SedibaFlows extends Component {
                 jump_return: d.jump_return,
                 variable_name: d.variable_name,
                 variable_value: d.variable_value,
+                form_key: d.form_key,
+                form_button: d.form_button,
+                form_prefill: d.form_prefill,
+                unsupported_id: d.unsupported_id,
                 overrides: d.overrides,
             },
         ]);
@@ -974,6 +985,30 @@ export class SedibaFlows extends Component {
     setOption(option, name, value, isId) {
         this.touch();
         option[name] = isId ? toId(value) : value;
+        return this.saveStep();
+    }
+
+    // ── Form step ────────────────────────────────────────────────────────
+
+    /** The form the step in the panel opens, or nothing. */
+    get draftForm() {
+        const d = this.state.draft;
+        return (this.state.data.forms || []).find((f) => f.key === d.form_key);
+    }
+
+    /** How a later step writes one answer of the form. */
+    answerPlaceholder(field) {
+        return `{{state.${this.state.draft.save_to || "form"}.${field}}}`;
+    }
+
+    addPrefill() {
+        this.touch();
+        this.state.draft.form_prefill.push({ name: "", value: "" });
+    }
+
+    removePrefill(index) {
+        this.touch();
+        this.state.draft.form_prefill.splice(index, 1);
         return this.saveStep();
     }
 
@@ -1316,6 +1351,10 @@ export class SedibaFlows extends Component {
             messages: [],
             waiting: "none",
             options: [],
+            // The form the walk waits for, and what was typed into it.
+            form: { name: "", fields: [] },
+            formValues: {},
+            answers: [],
             input: "",
             busy: false,
             error: "",
@@ -1379,6 +1418,9 @@ export class SedibaFlows extends Component {
         sim.messages = res.messages;
         sim.waiting = res.waiting;
         sim.options = res.current_options || [];
+        sim.form = res.form || { name: "", fields: [] };
+        sim.formValues = {};
+        sim.answers = res.answers || [];
         // Show what each variable holds now, so the next change starts from it.
         for (const group of sim.groups) {
             for (const variable of group.variables) {
@@ -1439,6 +1481,20 @@ export class SedibaFlows extends Component {
         this.simTake(await this.orm.call(MODEL, "try_reply", [sim.session, body]));
     }
 
+    /** Send the form back with what was typed for each answer. */
+    async simSendForm() {
+        const sim = this.state.sim;
+        if (!sim.session || sim.busy) {
+            return;
+        }
+        const answers = {};
+        for (const field of sim.form.fields) {
+            answers[field] = sim.formValues[field] || "";
+        }
+        sim.busy = true;
+        this.simTake(await this.orm.call(MODEL, "try_form", [sim.session, answers]));
+    }
+
     simKey(ev) {
         if (ev.key === "Enter") {
             this.simSend();
@@ -1455,6 +1511,9 @@ export class SedibaFlows extends Component {
         sim.messages = [];
         sim.waiting = "none";
         sim.options = [];
+        sim.form = { name: "", fields: [] };
+        sim.formValues = {};
+        sim.answers = [];
         sim.error = "";
     }
 

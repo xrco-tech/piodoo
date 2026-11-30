@@ -7,6 +7,7 @@ STEP_KIND_SELECTION = [
     ('message',        'Message (send + advance)'),
     ('menu',           'Menu (send options + wait for choice)'),
     ('input',          'Input (prompt + capture value)'),
+    ('form',           'Form (send a form + wait for the answers)'),
     ('condition',      'Condition (branch on expression)'),
     ('action',         'Action (executor: HTTP / Odoo / python)'),
     ('handoff',        'Handoff to agent / team'),
@@ -70,11 +71,22 @@ class CommBotStep(models.Model):
     input_type = fields.Selection(INPUT_TYPE_SELECTION,
         help='For kind=input: what to capture.')
     input_save_to = fields.Char(
-        help='Variable name to store captured input in state.')
+        help='Variable name to store captured input in state. For kind=form '
+             'the answers are kept together under this name, each one as '
+             '{{state.<name>.<field>}}.')
     input_validation_regex = fields.Char()
     input_retry_step_id = fields.Many2one('comm.bot.step',
         string='Retry step on invalid input',
         domain="[('bot_id', '=', bot_id)]")
+
+    # Form
+    form_button = fields.Char(default='Open form',
+        help='For kind=form: the text on the button that opens the form. '
+             'WhatsApp shows 20 characters at most.')
+    form_prefill = fields.Json(default=dict,
+        help='For kind=form: values the form opens with, as '
+             '{name in the form: value}. A value may use {{state.*}} and '
+             '{{contact.*}}. Only for a form that was built to take them.')
 
     # Condition
     condition_expression = fields.Char(
@@ -210,8 +222,9 @@ class CommBotStep(models.Model):
     on_unsupported_step_id = fields.Many2one('comm.bot.step',
         string='If channel unsupported, jump to',
         domain="[('bot_id', '=', bot_id)]",
-        help='For steps like media upload on USSD — where to go if channel '
-             'cannot render this step.')
+        help='For steps like media upload on USSD, or a form on a channel '
+             'that has no forms: where to go if the channel cannot render '
+             'this step.')
 
     media_ids = fields.One2many('comm.bot.step.media', 'step_id',
                                 string='Media attachments')

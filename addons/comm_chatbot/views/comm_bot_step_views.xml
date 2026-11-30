@@ -32,6 +32,12 @@
                         <field name="input_retry_step_id"/>
                     </group>
 
+                    <group string="Form" invisible="kind != 'form'">
+                        <field name="form_button"/>
+                        <field name="input_save_to" string="Keep the answers as"/>
+                        <field name="form_prefill"/>
+                    </group>
+
                     <group string="Condition" invisible="kind != 'condition'">
                         <field name="condition_mode"/>
                         <field name="condition_expression"/>

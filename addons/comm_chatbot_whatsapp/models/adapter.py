@@ -5,6 +5,7 @@ Registers with comm_chatbot's adapter registry at module load. Adapter is a
 plain Python class (not an Odoo model) — the registry maps 'whatsapp' →
 WhatsappAdapter.
 """
+import json
 import logging
 from odoo.addons.comm_chatbot.models.runtime import adapter_registry
 
@@ -32,6 +33,48 @@ def _framed(payload):
     if payload.get('footer'):
         parts.append('_%s_' % payload['footer'])
     return '\n\n'.join(parts)
+
+
+def build_form_content(payload, flow):
+    """The message that opens a WhatsApp form: the step's header, body and
+    footer, and one button. `flow` is the published whatsapp.flow."""
+    form = payload.get('form') or {}
+    interactive = {
+        'type': 'flow',
+        'body': {'text': (payload.get('body') or payload.get('header')
+                          or '-')[:BODY_MAX]},
+    }
+    if payload.get('header') and payload.get('body'):
+        interactive['header'] = {'type': 'text', 'text': payload['header'][:HEADER_MAX]}
+    if payload.get('footer'):
+        interactive['footer'] = {'text': payload['footer'][:FOOTER_MAX]}
+    opens = {'screen': flow._bot_first_screen()}
+    if form.get('data'):
+        opens['data'] = form['data']
+    interactive['action'] = {'name': 'flow', 'parameters': {
+        'flow_message_version': '3',
+        'flow_id': flow.flow_id_meta,
+        'flow_cta': (form.get('button') or 'Open form')[:BUTTON_MAX],
+        'flow_token': form.get('token') or '',
+        'flow_action': 'navigate',
+        'flow_action_payload': opens,
+    }}
+    return {'type': 'interactive', 'interactive': interactive}
+
+
+def form_answers(message):
+    """(token, answers) of a filled-in form that came in as this
+    whatsapp.message; (None, None) when the message is not one."""
+    if message.interactive_type != 'nfm_reply':
+        return None, None
+    try:
+        reply = (json.loads(message.interactive_data or '{}') or {}).get('nfm_reply') or {}
+        answers = json.loads(reply.get('response_json') or '{}')
+    except ValueError:
+        answers = {}
+    if not isinstance(answers, dict):
+        answers = {}
+    return answers.pop('flow_token', '') or '', answers
 
 
 def build_content(payload):
@@ -105,8 +148,17 @@ class WhatsappAdapter:
             return {'status': 'failed', 'error': 'no active WhatsApp account'}
 
         Message = env['whatsapp.message'].sudo()
-        content = build_content(payload)
         text = _framed(payload)
+        if payload.get('form'):
+            flow = interaction.step_id.sudo().whatsapp_flow_id
+            if not self.step_form(env, interaction.step_id):
+                return {'status': 'failed',
+                        'error': 'the form is not published on WhatsApp'}
+            content = build_form_content(payload, flow)
+            # The button is not in the text, so the record says a form went.
+            text = '%s\n\n[Form: %s]' % (text, flow.name) if text else '[Form: %s]' % flow.name
+        else:
+            content = build_content(payload)
         if content:
             result = Message.send_whatsapp_payload(
                 wa_id, content, account=account, log_body=text,
@@ -119,6 +171,26 @@ class WhatsappAdapter:
                     'error': result.get('error') or 'WhatsApp did not accept the message'}
         return {'status': 'sent', 'source_model': 'whatsapp.message',
                 'source_id': False}
+
+    # ---------- Forms ----------
+    def forms(self, env):
+        """Every WhatsApp form, for a Form step to choose from."""
+        return [f._bot_form() for f in env['whatsapp.flow'].sudo().search(
+            [], order='name')]
+
+    def step_form(self, env, step):
+        """The form this step opens, or None when it has none or the form
+        is not published on WhatsApp."""
+        flow = step.sudo().whatsapp_flow_id
+        form = flow._bot_form() if flow else None
+        return form if form and form['ready'] else None
+
+    def step_form_id(self, env, step):
+        return step.sudo().whatsapp_flow_id.id or False
+
+    def set_step_form(self, env, step, form_id):
+        flow = env['whatsapp.flow'].sudo().browse(form_id or []).exists()
+        step.sudo().whatsapp_flow_id = flow
 
     # Flows on this channel are started by a keyword someone sends.
     keyword_start = True
