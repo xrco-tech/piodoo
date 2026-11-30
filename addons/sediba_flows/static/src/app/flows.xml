@@ -444,11 +444,11 @@
                 <input id="o_sfl_name" type="text" class="o_sfl_input" t-model="d.name" t-on-change="saveStep"/>
             </div>
 
-            <div t-if="d.kind === 'message' or d.kind === 'menu' or d.kind === 'input'" class="o_sfl_field">
+            <div t-if="SPEAKS.includes(d.kind)" class="o_sfl_field">
                 <label for="o_sfl_header">Header, optional</label>
                 <input id="o_sfl_header" type="text" class="o_sfl_input" maxlength="60" placeholder="A short line above the text" t-model="d.header" t-on-change="saveStep"/>
             </div>
-            <div t-if="d.kind === 'message' or d.kind === 'menu' or d.kind === 'input'" class="o_sfl_field">
+            <div t-if="SPEAKS.includes(d.kind)" class="o_sfl_field">
                 <label for="o_sfl_body">What the flow says</label>
                 <textarea id="o_sfl_body" rows="3" class="o_sfl_input" t-model="d.body" t-on-change="saveStep"/>
                 <span class="o_sfl_muted o_sfl_small">{{contact.first_name}} puts in the contact's first name.</span>
@@ -505,6 +505,53 @@
                 </div>
                 <button type="button" class="btn btn-light o_sfl_start" t-on-click="addChoice">Add a choice</button>
             </div>
+
+            <t t-if="d.kind === 'form'">
+                <div class="o_sfl_field">
+                    <label for="o_sfl_form_footer">Footer, optional</label>
+                    <input id="o_sfl_form_footer" type="text" class="o_sfl_input" maxlength="60" placeholder="A short line under the text" t-model="d.footer" t-on-change="saveStep"/>
+                </div>
+                <div class="o_sfl_field">
+                    <label for="o_sfl_form_key">The form to open</label>
+                    <select id="o_sfl_form_key" class="o_sfl_input" t-on-change="(ev) => this.setField('form_key', ev.target.value)">
+                        <option value="" t-att-selected="!d.form_key">Choose a form</option>
+                        <option t-foreach="state.data.forms" t-as="form" t-key="form.key" t-att-value="form.key"
+                                t-att-selected="form.key === d.form_key"><t t-esc="form.name"/> (<t t-esc="form.channel"/><t t-if="!form.ready">, not published</t>)</option>
+                    </select>
+                    <span t-if="!state.data.forms.length" class="o_sfl_muted o_sfl_small">There are no forms yet. Forms are made under WhatsApp, Forms.</span>
+                    <span t-else="" class="o_sfl_muted o_sfl_small">The form opens inside the chat. Only WhatsApp has forms.</span>
+                </div>
+                <div class="o_sfl_field">
+                    <label for="o_sfl_form_button">Text on the button</label>
+                    <input id="o_sfl_form_button" type="text" class="o_sfl_input" maxlength="20" placeholder="Open form" t-model="d.form_button" t-on-change="saveStep"/>
+                </div>
+                <div class="o_sfl_field">
+                    <label for="o_sfl_form_save">Keep the answers as</label>
+                    <input id="o_sfl_form_save" type="text" class="o_sfl_input" placeholder="for example: form" t-model="d.save_to" t-on-change="saveStep"/>
+                    <span t-if="draftForm and draftForm.fields.length and d.save_to" class="o_sfl_muted o_sfl_small">
+                        Later steps can use each answer:
+                        <t t-foreach="draftForm.fields" t-as="field" t-key="field"><code t-esc="answerPlaceholder(field)"/><t t-if="!field_last">, </t></t>
+                    </span>
+                    <span t-elif="!d.save_to" class="o_sfl_note">Without a name here the answers are not kept.</span>
+                </div>
+                <div class="o_sfl_group">
+                    <b>Open the form already filled in, optional</b>
+                    <span class="o_sfl_muted o_sfl_small">Only for a form that was built to take these values.</span>
+                    <div t-foreach="d.form_prefill" t-as="row" t-key="row_index" class="o_sfl_choice">
+                        <input type="text" class="o_sfl_input" t-att-aria-label="'Name in the form ' + (row_index + 1)" placeholder="Name in the form"
+                               t-model="row.name" t-on-change="saveStep"/>
+                        <div class="o_sfl_choice_then">
+                            <input type="text" class="o_sfl_input" t-att-aria-label="'Value ' + (row_index + 1)" placeholder="a fixed text, or {{contact.name}}"
+                                   t-model="row.value" t-on-change="saveStep"/>
+                            <button type="button" class="btn btn-light o_sfl_icon_btn" t-att-aria-label="'Remove value ' + (row_index + 1)" title="Remove"
+                                    t-on-click="() => this.removePrefill(row_index)">
+                                <i class="fa fa-trash-o" aria-hidden="true"/>
+                            </button>
+                        </div>
+                    </div>
+                    <button type="button" class="btn btn-light o_sfl_start" t-on-click="addPrefill">Add a value</button>
+                </div>
+            </t>
 
             <t t-if="d.kind === 'input'">
                 <div class="o_sfl_field">
@@ -627,8 +674,8 @@
                 <input id="o_sfl_outcome" type="text" class="o_sfl_input" placeholder="for example: done" t-model="d.end_outcome" t-on-change="saveStep"/>
             </div>
 
-            <div t-if="['message', 'input', 'action', 'llm', 'wait', 'jump', 'channel_switch', 'set_variable'].includes(d.kind) and !(d.kind === 'jump' and d.jump_bot_id and !d.jump_return)" class="o_sfl_field">
-                <label for="o_sfl_next">Then</label>
+            <div t-if="['message', 'input', 'form', 'action', 'llm', 'wait', 'jump', 'channel_switch', 'set_variable'].includes(d.kind) and !(d.kind === 'jump' and d.jump_bot_id and !d.jump_return)" class="o_sfl_field">
+                <label for="o_sfl_next"><t t-if="d.kind === 'form'">When the form comes back</t><t t-else="">Then</t></label>
                 <div class="o_sfl_choice_then">
                     <select id="o_sfl_next" class="o_sfl_input" t-on-change="(ev) => this.setField(thenField, ev.target.value, true)">
                         <option value="" t-att-selected="!d[thenField]">Nothing: the flow stops here</option>
@@ -637,6 +684,16 @@
                     </select>
                     <button t-if="d.kind !== 'jump'" type="button" class="btn btn-light" t-on-click="() => this.addStep(d.id, false)">New step</button>
                 </div>
+            </div>
+
+            <div t-if="d.kind === 'form'" class="o_sfl_field">
+                <label for="o_sfl_unsupported">On a channel with no forms</label>
+                <select id="o_sfl_unsupported" class="o_sfl_input" t-on-change="(ev) => this.setField('unsupported_id', ev.target.value, true)">
+                    <option value="" t-att-selected="!d.unsupported_id">Carry on as if the form came back</option>
+                    <option t-foreach="otherSteps(d.id)" t-as="s" t-key="s.id" t-att-value="s.id"
+                            t-att-selected="s.id === d.unsupported_id">Go to: <t t-esc="s.name"/></option>
+                </select>
+                <span class="o_sfl_muted o_sfl_small">The same happens when the form is not published.</span>
             </div>
 
             <div t-if="flowChannels.length" class="o_sfl_group o_sfl_out">
@@ -659,7 +716,7 @@
                 This flow runs on no channel yet. Click an empty part of the canvas, then tick the channels under Runs on.
             </div>
 
-            <t t-if="flowChannels.length and (d.kind === 'message' or d.kind === 'menu' or d.kind === 'input')">
+            <t t-if="flowChannels.length and (SPEAKS.includes(d.kind))">
                 <button t-if="!state.wording" type="button" class="btn btn-light o_sfl_start" t-on-click="() => this.state.wording = true">Different wording for one channel</button>
                 <div t-else="" class="o_sfl_group">
                     <b>Different wording for one channel</b>
@@ -741,6 +798,7 @@
                             <span t-if="message.header" class="o_sfl_as_header" t-esc="message.header"/>
                             <span t-out="simBody(message)"/>
                             <span t-if="message.footer" class="o_sfl_as_footer" t-esc="message.footer"/>
+                            <span t-if="message.button" class="o_sfl_as_form_button"><i class="fa fa-list-alt" aria-hidden="true"/> <t t-esc="message.button"/></span>
                         </div>
                         <div t-if="simButtons.length" class="o_sfl_wa_buttons">
                             <button t-foreach="simButtons" t-as="option" t-key="option_index" type="button"
@@ -752,6 +810,22 @@
                     <div t-if="sim.waiting === 'menu' and sim.options.length and !simButtons.length and sim.channel !== 'ussd'" class="o_sfl_quick">
                         <button t-foreach="sim.options" t-as="option" t-key="option_index" type="button" class="btn btn-light"
                                 t-att-disabled="sim.busy" t-on-click="() => this.simSend(option.label)" t-esc="option.label"/>
+                    </div>
+                    <div t-if="sim.waiting === 'form'" class="o_sfl_group">
+                        <b>Fill in the form<t t-if="sim.form.name">: <t t-esc="sim.form.name"/></t></b>
+                        <span t-if="!sim.form.fields.length" class="o_sfl_muted o_sfl_small">This form's answers could not be read from it. It is sent back empty.</span>
+                        <div t-foreach="sim.form.fields" t-as="field" t-key="field" class="o_sfl_field">
+                            <label t-att-for="'o_sfl_try_form_' + field_index" t-esc="field"/>
+                            <input t-att-id="'o_sfl_try_form_' + field_index" type="text" class="o_sfl_input" t-model="sim.formValues[field]"/>
+                        </div>
+                        <button type="button" class="btn btn-primary" t-att-disabled="sim.busy" t-on-click="simSendForm">Send the form back</button>
+                    </div>
+                    <div t-if="sim.answers.length" class="o_sfl_group">
+                        <b>Answers kept from the form</b>
+                        <div t-foreach="sim.answers" t-as="answer" t-key="answer.name" class="o_sfl_row">
+                            <span class="o_sfl_muted" t-esc="answer.name"/>
+                            <span t-esc="answer.value"/>
+                        </div>
                     </div>
                     <div t-if="sim.waiting !== 'done'" class="o_sfl_choice_then">
                         <input type="text" class="o_sfl_input" aria-label="Your reply"

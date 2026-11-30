@@ -55,6 +55,8 @@ STEP_FIELDS = {
     'end_outcome': 'end_outcome',
     'llm_prompt': 'llm_system_prompt',
     'llm_use_sediba': 'llm_use_sediba',
+    'form_button': 'form_button',
+    'unsupported_id': 'on_unsupported_step_id',
 }
 
 
@@ -197,11 +199,35 @@ class SedibaFlows(models.AbstractModel):
                 'device_url': self._device_url(bot),
             },
             'channels': self._channels(),
+            'forms': self._forms(),
             'flows': [{'id': b.id, 'name': b.name}
                       for b in self.env['comm.bot'].search([('id', '!=', bot.id)])],
             'steps': [dict(self._step(s, bot), reached=reached.get(s.id, 0))
                       for s in steps],
         }
+
+    def _form_adapters(self):
+        """The channels that can send a form, as (channel, adapter)."""
+        found = []
+        for channel in self.env['comm.channel'].search([]):
+            adapter = get_adapter(channel.adapter_key)
+            if adapter and hasattr(adapter, 'forms'):
+                found.append((channel, adapter()))
+        return found
+
+    def _forms(self):
+        """Every form a Form step can open, with the channel it lives on."""
+        return [dict(form, key='%s:%s' % (channel.code, form['id']),
+                     channel=channel.name)
+                for channel, adapter in self._form_adapters()
+                for form in adapter.forms(self.env)]
+
+    def _step_form_key(self, step):
+        for channel, adapter in self._form_adapters():
+            form_id = adapter.step_form_id(self.env, step)
+            if form_id:
+                return '%s:%s' % (channel.code, form_id)
+        return ''
 
     def _step(self, step, bot):
         overrides = {o.channel_id.id: o for o in step.channel_override_ids}
@@ -241,6 +267,11 @@ class SedibaFlows(models.AbstractModel):
             'end_outcome': step.end_outcome or '',
             'llm_prompt': step.llm_system_prompt or '',
             'llm_use_sediba': step.llm_use_sediba,
+            'form_key': self._step_form_key(step) if step.kind == 'form' else '',
+            'form_button': step.form_button or '',
+            'form_prefill': [{'name': name, 'value': value}
+                             for name, value in (step.form_prefill or {}).items()],
+            'unsupported_id': step.on_unsupported_step_id.id or False,
             'overrides': [{
                 'channel_id': c.id,
                 'body': overrides[c.id].body_override or '' if c.id in overrides else '',
@@ -269,6 +300,22 @@ class SedibaFlows(models.AbstractModel):
         if step.kind == 'channel_switch':
             body = step.channel_switch_message or ''
             return dict(res, how=_("Plain message"), body=body, chars=len(body))
+
+        form = None
+        if step.kind == 'form':
+            adapter = get_adapter(channel.adapter_key)
+            if not adapter or not hasattr(adapter, 'forms'):
+                other = step.on_unsupported_step_id or step.next_step_id
+                return dict(res, state='skip', how=(
+                    _("No forms here: goes to %s", other.name) if other
+                    else _("No forms here: the flow stops")))
+            form = adapter().step_form(self.env, step)
+            if not form:
+                chosen = adapter().step_form_id(self.env, step)
+                return dict(res, state='warn', how=_("Cannot be sent"), note=(
+                    _("This form is not published yet, so the step is left "
+                      "out. Publish the form first.") if chosen
+                    else _("Choose the form this step opens.")))
 
         renderer = self.env['comm.chatbot.renderer']
         conversation = self.env['comm.conversation'].new({
@@ -305,7 +352,17 @@ class SedibaFlows(models.AbstractModel):
             # description is already in the text.
             image=self._image_src(step) if any(
                 m['kind'] == 'image' and m['url'] for m in media) else '')
-        if options:
+        if form:
+            button = (step.form_button or '').strip() or _("Open form")
+            res['how'] = _("A message with a button that opens the form")
+            res['options'] = [button]
+            if not body:
+                res.update(state='warn', note=_(
+                    "Write what the flow says: the button needs a message above it."))
+            elif len(button) > 20:
+                res.update(state='warn', note=_(
+                    "WhatsApp shows only the first 20 characters of the button."))
+        elif options:
             numbered = any(o.get('numeric_key') for o in options)
             count = len(options)
             if numbered:
@@ -730,8 +787,19 @@ class SedibaFlows(models.AbstractModel):
                 write[field] = vals[key]
         if 'name' in write and not (write['name'] or '').strip():
             raise UserError(_("A step needs a name."))
+        if 'form_prefill' in vals:
+            write['form_prefill'] = {
+                (row.get('name') or '').strip(): row.get('value') or ''
+                for row in vals['form_prefill'] or []
+                if (row.get('name') or '').strip()}
         if write:
             step.write(write)
+        if 'form_key' in vals:
+            code, _sep, form_id = (vals['form_key'] or '').partition(':')
+            for channel, adapter in self._form_adapters():
+                adapter.set_step_form(
+                    self.env, step,
+                    int(form_id) if channel.code == code and form_id.isdigit() else False)
 
         if 'image_url' in vals or 'image_alt' in vals:
             # One image per step here: the first image among its attachments.
@@ -912,7 +980,9 @@ class SedibaFlows(models.AbstractModel):
                 'header': '', 'footer': '', 'image': '',
             }
             step = i.step_id
-            if i.direction == 'outbound' and step.kind in ('message', 'menu', 'input'):
+            if i.direction == 'outbound' and step.kind == 'form':
+                entry['button'] = (step.form_button or '').strip() or _("Open form")
+            if i.direction == 'outbound' and step.kind in ('message', 'menu', 'input', 'form'):
                 # A channel with a header and a footer shows them apart from
                 # the text; on the others they are already in the text.
                 if channel.supports_header_footer:
@@ -925,9 +995,12 @@ class SedibaFlows(models.AbstractModel):
             messages.append(entry)
 
         step = conversation.current_step_id
-        waiting, options = 'none', []
+        waiting, options, form = 'none', [], {}
         if not step or conversation.lifecycle_state in ('closed', 'timeout'):
             waiting = 'done'
+        elif step.kind == 'form':
+            waiting = 'form'
+            form = self.env['comm.chatbot.executor']._step_form(step, channel) or {}
         elif step.kind == 'menu':
             waiting = 'menu'
             options = [{'label': o.label, 'value': o.value or o.label}
@@ -940,8 +1013,17 @@ class SedibaFlows(models.AbstractModel):
             'messages': messages,
             'waiting': waiting,
             'current_options': options,
+            # The form the flow waits for: its name and the answers it asks.
+            'form': {'name': form.get('name') or '',
+                     'fields': form.get('fields') or []},
+            # A form's answers are kept together; each is shown on its own.
             'variables': {k: ('' if v is None else str(v))
-                          for k, v in state.items() if not k.startswith('__')},
+                          for k, v in state.items()
+                          if not k.startswith('__') and not isinstance(v, dict)},
+            'answers': [{'name': '%s.%s' % (k, name), 'value': '' if value is None else str(value)}
+                        for k, v in state.items()
+                        if not k.startswith('__') and isinstance(v, dict)
+                        for name, value in v.items()],
         }
 
     @api.model
@@ -1023,10 +1105,34 @@ class SedibaFlows(models.AbstractModel):
         })
         Exec = self.env['comm.chatbot.executor'].with_context(
             comm_chatbot_force_shadow=True, comm_chatbot_skip_llm=True)
-        if step.kind in ('menu', 'input'):
+        if step.kind in ('menu', 'input', 'form'):
             Exec._handle_input(conversation, leg, text or '')
         else:
             Exec.advance(conversation, leg)
+        return self._try_result(conversation)
+
+    @api.model
+    def try_form(self, session_id, answers):
+        """Send the form back filled in, as the contact would."""
+        conversation = self._try_conversation(session_id)
+        if not conversation or conversation.lifecycle_state in ('closed', 'timeout'):
+            return {'error': _("This walk has ended. Start again.")}
+        step = conversation.current_step_id
+        if step.kind != 'form':
+            return self._try_result(conversation)
+        leg = conversation.leg_ids.filtered(lambda l: not l.closed_at)[:1]
+        self.env['comm.interaction'].create({
+            'conversation_id': conversation.id,
+            'leg_id': leg.id,
+            'channel_id': conversation.primary_channel_id.id,
+            'direction': 'inbound',
+            'raw_body': _("Form filled in"),
+            'status': 'received',
+            'step_id': step.id,
+        })
+        self.env['comm.chatbot.executor'].with_context(
+            comm_chatbot_force_shadow=True, comm_chatbot_skip_llm=True,
+        )._handle_input(conversation, leg, '', form=dict(answers or {}))
         return self._try_result(conversation)
 
     @api.model
@@ -1040,8 +1146,9 @@ class SedibaFlows(models.AbstractModel):
         if conversation.partner_id == contact:
             contact.write({'name': (name or '').strip() or contact.name,
                            'mobile': (mobile or '').strip()})
+        # Kept as they are: the engine's own notes, and a form's answers.
         state = {k: v for k, v in (conversation.state or {}).items()
-                 if k.startswith('__')}
+                 if k.startswith('__') or isinstance(v, dict)}
         root = self.env['comm.bot'].browse(
             ((conversation.state or {}).get('__stack') or [{}])[0].get('bot_id')
         ).exists() or conversation.bot_id

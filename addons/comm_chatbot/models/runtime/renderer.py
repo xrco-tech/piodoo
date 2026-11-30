@@ -66,7 +66,7 @@ class RendererService(models.AbstractModel):
             body, options, media = self._degrade(step, channel, body, options, media)
             header, body, footer = self._frame(step, channel, body, conversation)
             body = self._truncate(body, channel, step, bot)
-            return {
+            payload = {
                 'header': header,
                 'footer': footer,
                 'body': body,
@@ -75,9 +75,32 @@ class RendererService(models.AbstractModel):
                 'input_hint': self._input_hint(step, channel),
                 'metadata': dict(step.metadata or {}),
             }
+            if step.kind == 'form':
+                payload['form'] = self._form(step, conversation)
+            return payload
         except RenderError as e:
             _logger.warning('RenderError on step %s: %s', step.id, e)
             raise
+
+    @api.model
+    def _form(self, step, conversation):
+        """What a form step adds to its message: the button's text, the
+        values the form opens with, and the token its answers come back
+        with. Which form it is, the channel's adapter knows."""
+        bot = conversation.bot_id
+        prefill = {}
+        for name, value in (step.form_prefill or {}).items():
+            if not name:
+                continue
+            prefill[name] = self._substitute(value, conversation, bot) \
+                if isinstance(value, str) else value
+        return {
+            'button': self._substitute(step.form_button or '', conversation,
+                                       bot).strip() or 'Open form',
+            'data': prefill,
+            'token': self.env['comm.chatbot.executor'].form_token(
+                conversation, step),
+        }
 
     # ---------- Stage 1: language ----------
     @api.model

@@ -228,3 +228,104 @@ class TestExecutor(ChatbotTestCase):
         self.assertEqual(rendered['media'][0]['url'], media._address())
         media.write({'url': 'https://example.com/a.png'})
         self.assertEqual(media._address(), 'https://example.com/a.png')
+
+
+@tagged('comm_chatbot', 'executor', 'post_install', '-at_install')
+class TestFormStep(ChatbotTestCase):
+    """A Form step: sent where the channel has forms, waited for, and its
+    answers kept together. Nothing is sent: the bot is in shadow mode."""
+
+    class _WithForms:
+        """A stand-in for a channel adapter that can send forms."""
+        ready = True
+
+        def step_form(self, env, step):
+            return {'id': 1, 'name': 'details', 'ready': True,
+                    'fields': ['town', 'age']} if self.ready else None
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        Step = cls.env['comm.bot.step']
+        cls.step_thanks = Step.create({
+            'bot_id': cls.bot.id, 'name': 'thanks', 'kind': 'message',
+            'body': 'Thanks, {{state.details.town}}.', 'next_step_id': cls.step_end.id})
+        cls.step_ask = Step.create({
+            'bot_id': cls.bot.id, 'name': 'ask instead', 'kind': 'input',
+            'body': 'Which town?', 'input_save_to': 'town'})
+        cls.step_form = Step.create({
+            'bot_id': cls.bot.id, 'name': 'details form', 'kind': 'form',
+            'body': 'Tell us about you, {{contact.first_name}}.',
+            'form_button': 'Fill in', 'input_save_to': 'details',
+            'form_prefill': {'name': '{{contact.name}}', 'fixed': 'yes'},
+            'next_step_id': cls.step_thanks.id,
+            'on_unsupported_step_id': cls.step_ask.id})
+        cls.bot.entry_step_id = cls.step_form
+        cls.Exec = cls.env['comm.chatbot.executor']
+
+    def setUp(self):
+        super().setUp()
+        # Whatever channel add-ons are installed, the adapter is ours.
+        from unittest.mock import patch
+        self.adapter = self._WithForms
+        patcher = patch.object(type(self.Exec), '_get_adapter',
+                               lambda s, channel: self.adapter)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def _start(self, code='whatsapp', adapter=_WithForms):
+        self.adapter = adapter
+        return self.Exec.start(self.bot, self.partner, code)
+
+    def test_form_is_sent_and_waited_for(self):
+        c = self._start()
+        self.assertEqual((c.current_step_id, c.lifecycle_state),
+                         (self.step_form, 'waiting'))
+        sent = c.interaction_ids.filtered(lambda i: i.direction == 'outbound')
+        self.assertEqual(sent.mapped('rendered_body'), ['Tell us about you, Test.'])
+
+    def test_what_the_message_carries(self):
+        c = self._start()
+        form = self.env['comm.chatbot.renderer'].render(self.step_form, c)['form']
+        self.assertEqual(form['button'], 'Fill in')
+        self.assertEqual(form['data'], {'name': 'Test Contact', 'fixed': 'yes'})
+        self.assertEqual(self.Exec.form_token_target(form['token']),
+                         (c, self.step_form))
+
+    def test_a_token_that_is_not_ours_names_nothing(self):
+        for token in ('', 'c2wcv:12', 'flowstep:x:1', 'flowstep:1', 'flowstep:999999999:1'):
+            conversation, step = self.Exec.form_token_target(token)
+            self.assertFalse(conversation and step, token)
+
+    def test_answers_are_kept_together_and_the_flow_carries_on(self):
+        c = self._start()
+        self.Exec._handle_input(c, None, '', form={'town': 'Durban', 'age': '31'})
+        self.assertEqual(c.state['details'], {'town': 'Durban', 'age': '31'})
+        self.assertEqual(c.lifecycle_state, 'closed')
+        self.assertEqual(c.interaction_ids.sorted('id')[-1].rendered_body, 'Thanks, Durban.')
+
+    def test_typing_instead_sends_the_form_again(self):
+        c = self._start()
+        self.Exec._handle_input(c, None, 'hello?')
+        self.assertEqual((c.current_step_id, c.lifecycle_state),
+                         (self.step_form, 'waiting'))
+        self.assertNotIn('details', c.state or {})
+        self.assertEqual(len(c.interaction_ids.filtered(
+            lambda i: i.direction == 'outbound' and i.step_id == self.step_form)), 2)
+
+    def test_no_forms_on_the_channel_goes_the_other_way(self):
+        c = self._start('ussd', adapter=None)
+        self.assertEqual((c.current_step_id, c.lifecycle_state),
+                         (self.step_ask, 'waiting'))
+
+    def test_no_other_way_carries_on(self):
+        self.step_form.on_unsupported_step_id = False
+        c = self._start('ussd', adapter=None)
+        self.assertEqual(c.lifecycle_state, 'closed')
+        self.assertEqual(c.interaction_ids.sorted('id')[-1].rendered_body, 'Thanks, .')
+
+    def test_a_form_that_cannot_be_sent_is_left_out(self):
+        class NotReady(self._WithForms):
+            ready = False
+        c = self._start(adapter=NotReady)
+        self.assertEqual(c.current_step_id, self.step_ask)
