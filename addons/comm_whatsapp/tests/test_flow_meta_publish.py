@@ -64,40 +64,49 @@ class TestMetaCreateFlow(common.TransactionCase):
         icp.set_param('comm_whatsapp.access_token', 'TEST_TOKEN')
         icp.set_param('comm_whatsapp.business_account_id', 'WABA_TEST_ID')
 
-    def test_create_flow_posts_payload_with_categories_and_json(self):
-        """The POST body must have name, categories, and the generated
-        flow definition inline in `json_flow` (Meta's key name)."""
+    def test_create_flow_then_uploads_its_screens(self):
+        """Creating a form is two requests: one makes it (name and
+        categories), one uploads its screens as the file `flow.json`. Meta
+        ignores screens sent with the first request and keeps a placeholder."""
         self._seed_system_creds()
         f = _build_lead_capture_flow(self.env)
 
         with patch('odoo.addons.comm_whatsapp.models.whatsapp_flow.requests') as mock_requests:
             mock_requests.post.return_value = _fake_response(
-                200, {'id': 'FLOW_ID_XYZ', 'success': True})
-            f.action_create_flow_meta()
+                200, {'id': 'FLOW_ID_XYZ', 'success': True, 'validation_errors': []})
+            action = f.action_create_flow_meta()
 
-        self.assertEqual(mock_requests.post.call_count, 1)
-        call = mock_requests.post.call_args
-        # URL scoped to the configured WABA.
-        self.assertIn('WABA_TEST_ID/flows', call.args[0])
-        headers = call.kwargs['headers']
-        self.assertEqual(headers['Authorization'], 'Bearer TEST_TOKEN')
-        # Payload — Meta's create endpoint expects json_flow (dict).
-        body = call.kwargs.get('json') or {}
+        create, upload = mock_requests.post.call_args_list
+        self.assertIn('WABA_TEST_ID/flows', create.args[0])
+        self.assertEqual(create.kwargs['headers']['Authorization'], 'Bearer TEST_TOKEN')
+        body = create.kwargs.get('json') or {}
         self.assertEqual(body.get('name'), 'lead_capture_test')
         self.assertEqual(body.get('categories'), ['LEAD_GENERATION'])
-        self.assertIn('json_flow', body)
-        parsed = body['json_flow']
-        # Accept either an inline dict or a JSON string — Meta accepts
-        # both variants; we currently emit a dict.
-        if isinstance(parsed, str):
-            parsed = json.loads(parsed)
-        self.assertEqual(parsed['version'], '7.0')
-        self.assertEqual(
-            sorted(s['id'] for s in parsed['screens']),
-            ['THANKS', 'WELCOME'],
-        )
-        # The response's id becomes our flow_id_meta.
+        self.assertNotIn('json_flow', body)
         self.assertEqual(f.flow_id_meta, 'FLOW_ID_XYZ')
+
+        self.assertTrue(upload.args[0].endswith('FLOW_ID_XYZ/assets'))
+        self.assertEqual(upload.kwargs['headers']['Authorization'], 'Bearer TEST_TOKEN')
+        self.assertEqual(upload.kwargs['data'], {'name': 'flow.json', 'asset_type': 'FLOW_JSON'})
+        name, content, kind = upload.kwargs['files']['file']
+        parsed = json.loads(content)
+        self.assertEqual((name, kind, parsed['version']), ('flow.json', 'application/json', '7.0'))
+        self.assertEqual(sorted(s['id'] for s in parsed['screens']), ['THANKS', 'WELCOME'])
+        self.assertEqual(action['params']['type'], 'success')
+
+    def test_create_flow_says_so_when_meta_rejects_the_screens(self):
+        self._seed_system_creds()
+        f = _build_lead_capture_flow(self.env)
+        with patch('odoo.addons.comm_whatsapp.models.whatsapp_flow.requests') as mock_requests:
+            mock_requests.post.side_effect = [
+                _fake_response(200, {'id': 'FLOW_BAD'}),
+                _fake_response(200, {'success': True, 'validation_errors': [
+                    {'error': 'INVALID_PROPERTY', 'message': "Label is too long", 'line_start': 12}]}),
+            ]
+            action = f.action_create_flow_meta()
+        self.assertEqual(f.flow_id_meta, 'FLOW_BAD', "the form exists on Meta all the same")
+        self.assertEqual(action['params']['type'], 'warning')
+        self.assertIn('Label is too long (line 12)', action['params']['message'])
 
     def test_create_flow_uses_per_flow_account_creds(self):
         """When the flow is bound to an account, its credentials win over
@@ -118,7 +127,7 @@ class TestMetaCreateFlow(common.TransactionCase):
                 200, {'id': 'FID', 'success': True})
             f.action_create_flow_meta()
 
-        call = mock_requests.post.call_args
+        call = mock_requests.post.call_args_list[0]
         self.assertIn('ACC_WABA_ID/flows', call.args[0])
         self.assertEqual(call.kwargs['headers']['Authorization'],
                          'Bearer ACC_TOKEN')
@@ -149,42 +158,58 @@ class TestMetaPublishFlow(common.TransactionCase):
         icp.set_param('comm_whatsapp.access_token', 'TEST_TOKEN')
         icp.set_param('comm_whatsapp.business_account_id', 'WABA_TEST_ID')
 
-    def test_publish_status_check_then_publish_post(self):
-        """Publish first GETs the current status, then POSTs to the flow's
-        Graph URL with json_flow + status=PUBLISHED in one call."""
+    def test_publish_uploads_then_publishes_then_asks_meta(self):
+        """Publish reads the status, uploads the screens, sends the publish
+        request, and only then says Published if Meta says so too."""
         self._seed()
         f = _build_lead_capture_flow(self.env)
         f.flow_id_meta = 'FLOW_ABC'
 
         with patch('odoo.addons.comm_whatsapp.models.whatsapp_flow.requests') as mock_requests:
-            mock_requests.get.return_value = _fake_response(
-                200, {'id': 'FLOW_ABC', 'status': 'DRAFT'})
-            mock_requests.post.return_value = _fake_response(
-                200, {'success': True})
-            f.action_publish_flow()
+            mock_requests.get.side_effect = [
+                _fake_response(200, {'id': 'FLOW_ABC', 'status': 'DRAFT'}),
+                _fake_response(200, {'id': 'FLOW_ABC', 'status': 'PUBLISHED'}),
+            ]
+            mock_requests.post.return_value = _fake_response(200, {'success': True, 'validation_errors': []})
+            action = f.action_publish_flow()
 
-        # One GET (status check) + one POST (update+publish).
-        self.assertEqual(mock_requests.get.call_count, 1)
-        self.assertEqual(mock_requests.post.call_count, 1)
-        # Every call carried the bearer token.
-        for c in list(mock_requests.post.call_args_list) + \
-                 list(mock_requests.get.call_args_list):
-            self.assertEqual(c.kwargs['headers']['Authorization'],
-                             'Bearer TEST_TOKEN')
-        # The POST must hit the flow's Graph URL, carry json_flow +
-        # status=PUBLISHED, and target the exact flow_id.
-        post_call = mock_requests.post.call_args
-        self.assertIn('FLOW_ABC', post_call.args[0])
-        body = post_call.kwargs.get('json') or {}
-        self.assertEqual(body.get('status'), 'PUBLISHED')
-        self.assertIn('json_flow', body)
-        # Should reflect our built flow.
-        parsed = body['json_flow']
-        if isinstance(parsed, str):
-            parsed = json.loads(parsed)
-        self.assertEqual(len(parsed.get('screens', [])), 2)
-        # Local status flipped to PUBLISHED.
+        self.assertEqual(mock_requests.get.call_count, 2)
+        upload, publish = mock_requests.post.call_args_list
+        for c in [upload, publish] + list(mock_requests.get.call_args_list):
+            self.assertEqual(c.kwargs['headers']['Authorization'], 'Bearer TEST_TOKEN')
+        self.assertTrue(upload.args[0].endswith('FLOW_ABC/assets'))
+        self.assertEqual(len(json.loads(upload.kwargs['files']['file'][1])['screens']), 2)
+        self.assertTrue(publish.args[0].endswith('FLOW_ABC/publish'))
+        self.assertEqual(action['params']['type'], 'success')
         self.assertEqual(f.status, 'PUBLISHED')
+
+    def test_publish_is_not_claimed_when_meta_still_says_draft(self):
+        """Regression: the old request was answered with success while the
+        form stayed a draft on Meta, and we called it published."""
+        self._seed()
+        f = _build_lead_capture_flow(self.env)
+        f.flow_id_meta = 'FLOW_STUCK'
+        with patch('odoo.addons.comm_whatsapp.models.whatsapp_flow.requests') as mock_requests:
+            mock_requests.get.return_value = _fake_response(200, {'id': 'FLOW_STUCK', 'status': 'DRAFT'})
+            mock_requests.post.return_value = _fake_response(200, {'success': True})
+            action = f.action_publish_flow()
+        self.assertEqual(action['params']['type'], 'danger')
+        self.assertIn('DRAFT', action['params']['message'])
+        self.assertEqual(f.status, 'DRAFT')
+
+    def test_publish_stops_when_meta_finds_problems(self):
+        self._seed()
+        f = _build_lead_capture_flow(self.env)
+        f.flow_id_meta = 'FLOW_BAD'
+        with patch('odoo.addons.comm_whatsapp.models.whatsapp_flow.requests') as mock_requests:
+            mock_requests.get.return_value = _fake_response(200, {'id': 'FLOW_BAD', 'status': 'DRAFT'})
+            mock_requests.post.return_value = _fake_response(200, {'success': True, 'validation_errors': [
+                {'error': 'INVALID_PROPERTY', 'message': "Label is too long"}]})
+            action = f.action_publish_flow()
+            self.assertEqual(mock_requests.post.call_count, 1, "no publish request after a failed check")
+        self.assertEqual(action['params']['type'], 'danger')
+        self.assertIn('Label is too long', action['params']['message'])
+        self.assertEqual(f.status, 'DRAFT')
 
     def test_publish_uses_account_creds_not_system_params(self):
         """Regression: earlier action_publish_flow read the access token
@@ -205,8 +230,10 @@ class TestMetaPublishFlow(common.TransactionCase):
         f.flow_id_meta = 'FLOW_FRESH'
 
         with patch('odoo.addons.comm_whatsapp.models.whatsapp_flow.requests') as mock_requests:
-            mock_requests.get.return_value = _fake_response(
-                200, {'id': 'FLOW_FRESH', 'status': 'DRAFT'})
+            mock_requests.get.side_effect = [
+                _fake_response(200, {'id': 'FLOW_FRESH', 'status': 'DRAFT'}),
+                _fake_response(200, {'id': 'FLOW_FRESH', 'status': 'PUBLISHED'}),
+            ]
             mock_requests.post.return_value = _fake_response(
                 200, {'success': True})
             f.action_publish_flow()
@@ -222,15 +249,12 @@ class TestMetaPublishFlow(common.TransactionCase):
             )
 
     def test_publish_update_on_already_published_flow(self):
-        """Meta accepts JSON updates on already-published flows (they
-        create a new preview version). Our publish action must send
-        json_flow without status=PUBLISHED, so Meta doesn't reject the
-        redundant status transition, and must NOT clobber the local
-        status field."""
+        """Changing a published form: the screens go up, it is published
+        again, and the status here stays Published."""
         self._seed()
         f = _build_lead_capture_flow(self.env)
         f.flow_id_meta = 'FLOW_PUB'
-        f.status = 'PUBLISHED'  # already published locally too
+        f.status = 'PUBLISHED'
 
         with patch('odoo.addons.comm_whatsapp.models.whatsapp_flow.requests') as mock_requests:
             mock_requests.get.return_value = _fake_response(
@@ -239,15 +263,11 @@ class TestMetaPublishFlow(common.TransactionCase):
                 200, {'success': True})
             action = f.action_publish_flow()
 
-        # POST must have fired (update path); status key must be absent.
-        self.assertEqual(mock_requests.post.call_count, 1)
-        body = mock_requests.post.call_args.kwargs.get('json') or {}
-        self.assertIn('json_flow', body)
-        self.assertNotIn('status', body,
-            "update path must not send status=PUBLISHED (already published)")
-        # Success surfaces as a non-sticky "Update pushed" notification.
+        upload, publish = mock_requests.post.call_args_list
+        self.assertTrue(upload.args[0].endswith('FLOW_PUB/assets'))
+        self.assertTrue(publish.args[0].endswith('FLOW_PUB/publish'))
         self.assertEqual(action['params']['type'], 'success')
-        # Local status stays as it was.
+        self.assertEqual(action['params']['title'], 'Update pushed')
         self.assertEqual(f.status, 'PUBLISHED')
 
     def test_publish_refuses_deprecated(self):
