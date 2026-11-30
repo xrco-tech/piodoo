@@ -228,3 +228,67 @@ class TestChat2workCvForm(TransactionCase):
         details = self.bongani.cv_data
         self.assertEqual([job['role'] for job in details['experience']], ['Driver', 'Job 2', 'Job 3'])
         self.assertEqual(details['licence'], 'Code 8 (B)', "an empty drop-down keeps the licence they had")
+
+    # ── "Update CV" on the welcome-back menu ─────────────────────────────────
+
+    def _say(self, words):
+        return self.Session.wa_handle({'from': '27825550171', 'type': 'text', 'text': {'body': words}}, {})
+
+    def _tap(self, key):
+        return self.Session.wa_handle({'from': '27825550171', 'type': 'interactive', 'interactive': {
+            'type': 'button_reply', 'button_reply': {'id': 'c2w:%s' % key, 'title': 'x'}}}, {})
+
+    def _menu(self):
+        return [(b['reply']['id'], b['reply']['title']) for b in self.sent[-1]['interactive']['action']['buttons']]
+
+    def test_menu_is_unchanged_while_the_form_is_not_published(self):
+        self._say('Chat2Work')
+        self.assertEqual(self._menu(), [('c2w:1', 'Update Status'), ('c2w:2', 'Request Callback'), ('c2w:0', 'Exit')])
+        self._tap('3')
+        self.assertEqual(self.sent[-1]['interactive']['type'], 'button', "the menu again, not a form")
+
+    def test_menu_offers_update_cv_once_the_form_is_published(self):
+        self._publish()
+        self._say('Chat2Work')
+        self.assertEqual(self.sent[-1]['interactive']['type'], 'button', "still buttons: three at most")
+        self.assertEqual(self._menu(),
+                         [('c2w:3', 'Update CV'), ('c2w:1', 'Update Status'), ('c2w:2', 'Request Callback')])
+
+    def test_update_cv_sends_the_form_then_the_other_ways(self):
+        self._publish()
+        self._say('Chat2Work')
+        before = len(self.sent)
+        self.assertTrue(self._tap('3'))
+        form_message, other_ways = self.sent[before:]
+        action = form_message['interactive']['action']['parameters']
+        self.assertEqual(form_message['interactive']['type'], 'flow')
+        self.assertEqual(form_message['interactive']['header']['text'], "Build your CV here", "no CV yet: first-time wording")
+        self.assertEqual(action['flow_token'], 'c2wcv:%d' % self.bongani.id)
+        self.assertEqual(action['flow_action_payload']['data']['town'], 'Soweto')
+        self.assertIn(self.bongani._c2w_cv_url(), other_ways['text']['body'])
+        self.assertTrue(self.bongani.cv_token, "the page's link works")
+        self.assertFalse(self.Session.search([('wa_id', '=', '27825550171')]), "the session is over")
+
+    def test_update_cv_typed_and_with_a_cv_already(self):
+        self._publish()
+        self.bongani.cv_data = {'full_name': 'Bongani Sithole', 'town': 'Soweto'}
+        self._say('Chat2Work')
+        before = len(self.sent)
+        self._say('update cv')
+        self.assertEqual(self.sent[before]['interactive']['header']['text'], "Change your CV")
+
+    def test_exit_still_works_when_typed(self):
+        self._publish()
+        for words in ('exit', '0'):
+            self._say('Chat2Work')
+            self._say(words)
+            self.assertIn('Session ended', self.sent[-1]['text']['body'])
+
+    def test_form_that_does_not_send_gives_the_page_link(self):
+        self._publish()
+        self._say('Chat2Work')
+        patch.stopall()
+        patch(WA, autospec=True, side_effect=lambda _s, _r, content, **kw: (
+            self.sent.append(content) or {'success': content.get('type') == 'text', 'message_id': False})).start()
+        self._tap('3')
+        self.assertIn("You can update your CV on your personal CV page: https://c2w.example/cv/", self.sent[-1]['text']['body'])

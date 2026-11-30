@@ -32,6 +32,8 @@ FLOW_NAME = 'chat2work_cv_form'
 FLOW_VERSION = '7.0'
 TOKEN_PREFIX = 'c2wcv:'
 BUTTON_EDIT = 'c2wcv:edit'
+# The welcome-back menu's "Update CV" choice.
+CHOICE_UPDATE_CV = '3'
 FORM_ROWS = 2
 LICENCES = ['None', "Learner's", 'Code 8 (B)', 'Code 10 (C1)', 'Code 14 (EC)']
 SCREENS = ('ABOUT', 'WORK', 'EDUCATION', 'SKILLS', 'CHECK')
@@ -388,6 +390,40 @@ class Chat2workWaSessionCvForm(models.Model):
             'cv_link_sent_at': fields.Datetime.now(),
             'cv_link_wa_message_id': res.get('message_id') or False,
         })
+
+    # ── "Update CV" on the menu for people we already know ──────────────────
+
+    def _screen(self, screen):
+        """With the form published, the welcome-back menu offers it. WhatsApp
+        shows three buttons at most, so it takes Exit's place: in a chat there
+        is nothing to exit from, and typing 0 or "exit" still ends the session."""
+        prompt, options = super()._screen(screen)
+        if screen == 'S01A' and self.candidate_id._c2w_cv_form():
+            options = [(CHOICE_UPDATE_CV, "Update CV")] + [opt for opt in options if opt[0] != '0']
+        return prompt, options
+
+    def _normalise_choice(self, inp):
+        # Exit is no longer a button on that menu, so its word is read here.
+        if self.screen == 'S01A' and inp.strip().lower().rstrip('.') == 'exit':
+            return '0'
+        return super()._normalise_choice(inp)
+
+    def _on_S01A(self, inp):
+        if inp == CHOICE_UPDATE_CV and self.candidate_id._c2w_cv_form():
+            return self._end_update_cv()
+        return super()._on_S01A(inp)
+
+    def _end_update_cv(self):
+        """Send the form in the chat, filled in with what we hold, and end the
+        session with the other ways to get a CV to us."""
+        candidate = self.candidate_id
+        res = candidate._c2w_send_cv_form(account=self.account_id, again=bool(candidate.cv_data))
+        candidate._c2w_ensure_token()  # the page's link runs out after 30 days
+        url = candidate._c2w_cv_url()
+        if not res or not res.get('success'):
+            return "You can update your CV on your personal CV page: %s" % url, True
+        return ("Already have a CV as a file? Send the file or a photo of it in this chat.\n\n"
+                "Prefer a web page, or want us to help? Use your personal CV page: %s" % url), True
 
     @api.model
     def wa_take_cv_form(self, webhook_message, value_data):
