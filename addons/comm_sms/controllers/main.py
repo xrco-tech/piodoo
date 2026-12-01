@@ -130,7 +130,7 @@ class InfoBipSMSControler(http.Controller):
                     "doneAt": "2025-07-01T22:15:53.473+0000",
                     "smsCount": 1,
                     "sentAt": "2025-07-01T22:15:50.986+0000",
-                    "to": "27683264051"
+                    "to": "27825550100"
                 }
             ]
         }
@@ -161,7 +161,7 @@ class InfoBipSMSControler(http.Controller):
                     "doneAt": "2025-07-01T23:00:54.961+0000",
                     "smsCount": 1,
                     "sentAt": "2025-07-01T23:00:54.958+0000",
-                    "to": "27683264051"
+                    "to": "27825550100"
                 }
             ]
         }

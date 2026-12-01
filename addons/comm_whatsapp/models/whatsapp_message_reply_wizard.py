@@ -12,7 +12,7 @@ class WhatsAppMessageReplyWizard(models.TransientModel):
 
     message_id = fields.Many2one('whatsapp.message', string='Original Message', required=True, readonly=True)
     recipient_phone = fields.Char(string='Recipient Phone', required=True, readonly=True, 
-                                  help='Phone number in international format (e.g., 27683264051)')
+                                  help='Phone number in international format (e.g., 27825550100)')
     phone_number_id = fields.Char(string='Phone Number ID', readonly=True, 
                                   help='Meta phone number ID to use for sending')
     reply_text = fields.Text(string='Reply Message', required=True, 
