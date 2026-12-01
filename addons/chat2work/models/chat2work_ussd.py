@@ -106,8 +106,9 @@ def age_on(dob, today=None):
     return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
 
 
-# Contacts made by an incoming WhatsApp message or call are named "WhatsApp <number>".
-PLACEHOLDER_NAME = re.compile(r'^(Candidate|WhatsApp \S+)$')
+# Contacts made by an incoming WhatsApp message or call are named "WhatsApp <number>",
+# and some are saved under the bare phone number.
+PLACEHOLDER_NAME = re.compile(r'^(Candidate|WhatsApp \S+|[\d+\s()-]+)$')
 
 
 def real_name(name):
