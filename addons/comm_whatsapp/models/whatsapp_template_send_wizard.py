@@ -15,7 +15,7 @@ class WhatsAppTemplateSendWizard(models.TransientModel):
 
     template_id = fields.Many2one('whatsapp.template', string='Template', required=True, readonly=True)
     recipient_phone = fields.Char(string='Recipient Phone', required=True,
-                                 help='Phone number in international format (e.g., 27683264051)')
+                                 help='Phone number in international format (e.g., 27825550100)')
     phone_number_id = fields.Char(string='Phone Number ID', readonly=True)
     
     # Template parameters
