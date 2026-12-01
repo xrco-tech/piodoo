@@ -20,7 +20,7 @@ from odoo import api, fields, models
 from odoo.modules import module as odoo_module
 
 from .chat2work import _send_sms
-from .chat2work_ussd import display_msisdn
+from .chat2work_ussd import display_msisdn, real_name
 
 _logger = logging.getLogger(__name__)
 
@@ -275,8 +275,12 @@ class Chat2workCandidateCv(models.Model):
         self.ensure_one()
         rec = self.sudo()
         rec.write({'cv_data': details, 'cv_build_step': 0})
-        if details.get('full_name') and not rec.name:
+        # Someone saved under a phone number or another stand-in gets the name
+        # they gave here; a real name on the profile is never replaced.
+        if details.get('full_name') and not real_name(rec.name):
             rec.name = details['full_name']
+            if rec.partner_id and not real_name(rec.partner_id.name):
+                rec.partner_id.name = details['full_name']
         if details.get('town') and not rec.location:
             rec.location = details['town']
         pdf, _ = self.env['ir.actions.report'].sudo()._render_qweb_pdf(

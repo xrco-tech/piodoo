@@ -292,3 +292,26 @@ class TestChat2workCvForm(TransactionCase):
             self.sent.append(content) or {'success': content.get('type') == 'text', 'message_id': False})).start()
         self._tap('3')
         self.assertIn("You can update your CV on your personal CV page: https://c2w.example/cv/", self.sent[-1]['text']['body'])
+
+    # ── A profile saved under a phone number takes the name from the CV ─────
+
+    def test_phone_number_as_a_name_is_replaced_by_the_cv_name(self):
+        self._publish()
+        contact = self.env['res.partner'].create({'name': '082 555 0188', 'mobile': '+27825550188'})
+        nameless = self.Candidate.create({'name': '0825550188', 'phone': '+27825550188', 'partner_id': contact.id})
+        self.assertIn('Thanks, your CV is in', nameless._c2w_next_steps_whatsapp_text(), "never greeted by number")
+        self.Session.wa_take_cv_form(submitted('27825550188', 'c2wcv:%d' % nameless.id, full_name='Themba London'), {})
+        self.assertEqual((nameless.name, contact.name), ('Themba London', 'Themba London'))
+        self.assertIn('Thanks Themba, your CV is in', nameless._c2w_next_steps_whatsapp_text())
+
+    def test_a_real_name_is_never_replaced(self):
+        self._publish()
+        contact = self.env['res.partner'].create({'name': 'B. Sithole', 'mobile': '+27825550171'})
+        self.bongani.partner_id = contact
+        self.Session.wa_take_cv_form(submitted('27825550171', 'c2wcv:%d' % self.bongani.id, full_name='Bongs'), {})
+        self.assertEqual((self.bongani.name, contact.name), ('Bongani Sithole', 'B. Sithole'))
+
+    def test_menu_does_not_greet_by_phone_number(self):
+        self.Candidate.create({'name': '0825550188', 'phone': '+27825550188'})
+        self.Session.wa_handle({'from': '27825550188', 'type': 'text', 'text': {'body': 'Chat2Work'}}, {})
+        self.assertTrue(self.sent[-1]['interactive']['body']['text'].startswith('Welcome back to Chat2Work.'))
