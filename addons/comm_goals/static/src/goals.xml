@@ -34,8 +34,9 @@
                             <b t-esc="measure.value"/><t t-if="measure.target"> of <t t-esc="measure.target"/></t>
                         </div>
                         <span class="o_cg_tag" t-att-class="measure.tone" t-esc="measure.standing_label"/>
-                        <div t-if="measure.breakdown.length" class="o_cg_split">
+                        <div t-if="measure.breakdown.length or measure.reached" class="o_cg_split">
                             <span t-foreach="measure.breakdown" t-as="part" t-key="part.label"><b t-esc="part.count"/> <t t-esc="part.label"/></span>
+                            <span t-if="measure.reached" t-esc="measure.reached"/>
                         </div>
                     </div>
                     <span t-if="!goal.measures.length" class="o_ccw_muted">Nothing is counted yet. Open the goal to choose what to count.</span>

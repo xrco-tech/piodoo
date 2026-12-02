@@ -5,6 +5,7 @@ A goal has its own dates and one or more measures picked from a fixed list.
 Each measure is a plain count from the database between the goal's first and
 last day, for everyone, not only the people a campaign reached. Once the last
 day has passed the counts are kept as they stood and no longer move."""
+import re
 from datetime import datetime, time, timedelta
 
 import pytz
@@ -29,6 +30,16 @@ STANDINGS = [
     ('short', 'Short of target'),
 ]
 TONES = {'ahead': 'ok', 'met': 'ok', 'behind': 'warn', 'short': 'warn'}
+# A campaign message with one of these statuses went out.
+SENT = ('sent', 'delivered', 'read')
+
+
+def _digits(raw):
+    """A phone number as bare digits, so '082 123 4567' and '+27821234567' match."""
+    digits = re.sub(r'\D', '', raw or '')
+    if digits.startswith('0') and len(digits) == 10:
+        digits = '27' + digits[1:]
+    return digits
 
 
 class CommGoal(models.Model):
@@ -113,14 +124,126 @@ class CommGoal(models.Model):
         today = self._today()
         for measure in self.measure_ids.filtered(lambda m: not m.frozen and m.goal_id.date_end < today):
             value, breakdown = measure._count()
-            measure.write({'final_value': value, 'final_breakdown': breakdown, 'frozen': True})
+            measure.write({'final_value': value, 'final_breakdown': breakdown,
+                           'final_split': measure._split_now(), 'frozen': True})
 
     @api.model
     def _cron_freeze_finished(self):
         self.search([('date_end', '<', self._today()), ('measure_ids.frozen', '=', False)])._freeze_finished()
 
-    def _goal_data(self):
-        """One goal as the workspace shows it."""
+    # ── Who the campaigns reached ────────────────────────────────────
+    def _reach(self):
+        """{campaign id: {phone digits: when the campaign first messaged them}}.
+        People on an inbound campaign's list have no time: they always count."""
+        self.ensure_one()
+        end = self._range_utc()[1]
+        Message = self.env['contact.centre.message'].sudo()
+        reach = {}
+        for campaign in self._reach_order():
+            people = {}
+            if campaign.campaign_type == 'outbound':
+                groups = Message._read_group(
+                    [('campaign_id', '=', campaign.id), ('direction', '=', 'outbound'), ('status', 'in', SENT),
+                     ('message_timestamp', '<', end)], ['contact_id'], ['message_timestamp:min'])
+                for contact, first in groups:
+                    if _digits(contact.phone_number):
+                        people[_digits(contact.phone_number)] = first
+            else:
+                for contact in campaign.contact_ids:
+                    if _digits(contact.phone_number):
+                        people[_digits(contact.phone_number)] = False
+            reach[campaign.id] = people
+        return reach
+
+    def _reach_order(self):
+        """The goal's campaigns, those that send messages first: a person two
+        campaigns reached is put down to the one that messaged them."""
+        return self.campaign_ids.sudo().sorted(lambda c: (c.campaign_type != 'outbound', c.id))
+
+    def _reach_label(self, campaign):
+        if campaign.campaign_type == 'outbound':
+            return _("Messaged by %s", campaign.name)
+        return _("On the contact list of %s", campaign.name)
+
+    # ── The report ───────────────────────────────────────────────────
+    def action_report(self):
+        self.ensure_one()
+        return self.env.ref('comm_goals.action_report_goal').report_action(self)
+
+    def _cost(self):
+        """What the goal's campaigns cost, for people who may see billing."""
+        self.ensure_one()
+        Workspace = self.env['contact.centre.workspace']
+        if not self.campaign_ids or Workspace._billing() is None:
+            return False
+        cost, charges, unpriced, free = Workspace._campaign_charges(self.campaign_ids.ids)
+        notes = []
+        if not charges:
+            notes.append(_("Nothing has been charged for these campaigns yet."))
+        if unpriced:
+            notes.append(_("%s charges have no rate yet and count as zero.", unpriced))
+        if free:
+            notes.append(_("%s messages went out free of charge.", free))
+        count = len(self.campaign_ids)
+        res = {
+            'label': _("Spent on %s campaigns", count) if count > 1 else _("Spent on the campaign"),
+            'total': Workspace._money(cost),
+            'note': ' '.join(notes),
+            'per_label': '', 'per': '',
+        }
+        first = self.measure_ids.filtered(lambda m: m._per_unit())[:1]
+        if first and first.value and cost:
+            res.update(per_label=_("For each one under \"%s\"", first.name), per=Workspace._money(cost / first.value))
+        return res
+
+    def _report_data(self):
+        """Everything the report page shows."""
+        self.ensure_one()
+        finished = self.state == 'finished'
+        rows = []
+        for m in self.measure_ids:
+            scale = max(m.value, m.target) or 1.0
+            gap = ''
+            if m.target and finished:
+                diff = m.value - m.target
+                gap = (_("%(percent)s%%, %(n)s over", percent=round(m.percent), n=m._fmt_value(diff)) if diff > 0
+                       else _("%(percent)s%%, on target", percent=round(m.percent)) if not diff
+                       else _("%(percent)s%%, %(n)s short", percent=round(m.percent), n=m._fmt_value(-diff)))
+            elif m.target and self.state == 'running':
+                gap = _("%(percent)s%% so far", percent=round(m.percent))
+            split = m._split()
+            rows.append({
+                'name': m.name, 'hint': m.hint, 'value': m.value_label, 'target': m.target_label or '—',
+                'fill': round(100.0 * m.value / scale, 1),
+                'tick': round(100.0 * m.target / scale, 1) if m.target else False,
+                'gap': gap, 'tone': TONES.get(m.standing, ''),
+                'standing': dict(STANDINGS).get(m.standing, ''),
+                'breakdown': m.breakdown or [],
+                'split': split['parts'] if split and m.value else [],
+            })
+        # One table for every count of people: a line for each campaign, a column for each count.
+        split_rows = [row for row in rows if row['split']]
+        splits = False
+        if split_rows:
+            splits = {
+                'columns': [row['name'] for row in split_rows],
+                'lines': [{'label': part['label'], 'counts': [row['split'][i]['count'] for row in split_rows]}
+                          for i, part in enumerate(split_rows[0]['split'])],
+                'totals': [row['value'] for row in split_rows],
+            }
+        return {
+            'finished': finished,
+            'state': dict(self._fields['state']._description_selection(self.env)).get(self.state, ''),
+            'result_label': _("Result") if finished else _("So far"),
+            'campaigns': self._reach_order().mapped('name'),
+            'rows': rows,
+            'splits': splits,
+            'cost': self._cost(),
+            'printed': self._fmt(self._today()),
+        }
+
+    def _goal_data(self, campaign=None):
+        """One goal as the workspace shows it, on `campaign` when given."""
         self.ensure_one()
         others = len(self.campaign_ids) - 1
         return {
@@ -142,6 +265,7 @@ class CommGoal(models.Model):
                 'standing_label': dict(STANDINGS).get(m.standing, ''),
                 'tone': TONES.get(m.standing, ''),
                 'breakdown': m.breakdown or [],
+                'reached': m._reached_line(campaign) if campaign else '',
             } for m in self.measure_ids],
         }
 
@@ -167,20 +291,26 @@ class CommGoalMeasure(models.Model):
     frozen = fields.Boolean(readonly=True, copy=False)
     final_value = fields.Float(readonly=True, copy=False)
     final_breakdown = fields.Json(readonly=True, copy=False)
+    final_split = fields.Json(readonly=True, copy=False)
 
     # ── The pick-list ────────────────────────────────────────────────
     @api.model
     def _catalogue(self):
         """Every measure a goal can count. `models` must all be installed for
         the measure to be offered; `count` is the method that works it out.
+        `people`, when there, is the method that lists who was counted, so the
+        report can say how many of them the goal's campaigns reached.
         Other add-ons add their own by extending this."""
         return [
             {'key': 'new_candidates', 'label': _("New candidates"), 'models': ['chat2work.candidate'],
-             'hint': _("Candidate profiles created in the period."), 'count': '_count_new_candidates'},
+             'hint': _("Candidate profiles created in the period."), 'count': '_count_new_candidates',
+             'people': '_people_candidates'},
             {'key': 'candidates_screened', 'label': _("New candidates who were screened"), 'models': ['chat2work.candidate'],
-             'hint': _("Candidates who joined in the period and have been screened."), 'count': '_count_candidates_screened'},
+             'hint': _("Candidates who joined in the period and have been screened."), 'count': '_count_candidates_screened',
+             'people': '_people_candidates'},
             {'key': 'cvs_built', 'label': _("New candidates who built a CV"), 'models': ['chat2work.candidate'],
-             'hint': _("Candidates who joined in the period and have a CV on file."), 'count': '_count_cvs_built'},
+             'hint': _("Candidates who joined in the period and have a CV on file."), 'count': '_count_cvs_built',
+             'people': '_people_candidates'},
             {'key': 'interviews_booked', 'label': _("Interviews booked"), 'models': ['chat2work.interview.booking'],
              'hint': _("Interview bookings made in the period."), 'count': '_count_interviews_booked'},
             {'key': 'new_contacts', 'label': _("New contacts"), 'models': ['contact.centre.contact'],
@@ -247,16 +377,28 @@ class CommGoalMeasure(models.Model):
     def _between(self, field, start, end):
         return [(field, '>=', start), (field, '<', end)]
 
+    def _candidate_domain(self, start, end):
+        domain = self._between('create_date', start, end)
+        if self.kind == 'candidates_screened':
+            domain += [('stage', 'in', SCREENED_STAGES)]
+        elif self.kind == 'cvs_built':
+            domain += [('cv_state', 'in', ('uploaded', 'built'))]
+        return domain
+
     def _count_new_candidates(self, start, end):
-        return self.env['chat2work.candidate'].search_count(self._between('create_date', start, end)), []
+        return self.env['chat2work.candidate'].search_count(self._candidate_domain(start, end)), []
 
     def _count_candidates_screened(self, start, end):
-        domain = self._between('create_date', start, end) + [('stage', 'in', SCREENED_STAGES)]
-        return self.env['chat2work.candidate'].search_count(domain), []
+        return self.env['chat2work.candidate'].search_count(self._candidate_domain(start, end)), []
+
+    def _people_candidates(self, start, end):
+        """(phone, when they joined) for every candidate the measure counts."""
+        rows = self.env['chat2work.candidate'].search_read(self._candidate_domain(start, end), ['phone', 'create_date'])
+        return [(row['phone'], row['create_date']) for row in rows]
 
     def _count_cvs_built(self, start, end):
         Candidate = self.env['chat2work.candidate']
-        domain = self._between('create_date', start, end) + [('cv_state', 'in', ('uploaded', 'built'))]
+        domain = self._candidate_domain(start, end)
         total = Candidate.search_count(domain)
         if 'cv_source' not in Candidate._fields:
             return total, []
@@ -283,6 +425,62 @@ class CommGoalMeasure(models.Model):
             ('contact_id', 'in', self.goal_id.campaign_ids.contact_ids.ids), ('direction', '=', 'inbound')]
         groups = self.env['contact.centre.message']._read_group(domain, ['contact_id'])
         return len(groups), []
+
+    # ── Where the counted people came from ───────────────────────────
+    def _split_now(self):
+        """How many of the people counted each of the goal's campaigns had
+        reached before they were counted. Information only: the count itself
+        is for everyone. False when the measure does not count people.
+
+        `parts` adds up to the count (a person reached by two campaigns goes
+        to the one
+        that messaged them); `campaigns` is each campaign's own number."""
+        self.ensure_one()
+        entry = self._entry()
+        goal = self.goal_id
+        if not entry or not entry.get('people') or not goal.campaign_ids \
+                or not all(name in self.env for name in entry['models']):
+            return False
+        start, end = goal._range_utc()
+        reach = goal._reach()
+        own = dict.fromkeys(reach, 0)
+        first = dict.fromkeys(reach, 0)
+        neither = 0
+        for phone, at in getattr(self.sudo(), entry['people'])(start, end):
+            digits = _digits(phone)
+            hits = [cid for cid, people in reach.items()
+                    if digits in people and (not people[digits] or people[digits] <= at)]
+            for cid in hits:
+                own[cid] += 1
+            if hits:
+                first[hits[0]] += 1
+            else:
+                neither += 1
+        parts = [{'label': goal._reach_label(campaign), 'count': first[campaign.id]} for campaign in goal._reach_order()]
+        parts.append({'label': _("Reached by neither campaign") if len(reach) == 2
+                      else _("Not reached by the campaign") if len(reach) == 1
+                      else _("Reached by none of the campaigns"), 'count': neither})
+        return {'parts': parts, 'campaigns': {str(cid): n for cid, n in own.items()}}
+
+    def _split(self):
+        self.ensure_one()
+        if self.frozen and self.final_split:
+            return self.final_split
+        return self._split_now()
+
+    def _reached_line(self, campaign):
+        """'12 of these are people this campaign messaged', for the workspace."""
+        split = self._split()
+        if not split or not self.value:
+            return ''
+        count = split['campaigns'].get(str(campaign.id), 0)
+        if campaign.campaign_type == 'outbound':
+            return _("%s of these joined after this campaign messaged them", count)
+        return _("%s of these are on this campaign's contact list", count)
+
+    def _per_unit(self):
+        """True when a cost for each one counted makes sense."""
+        return True
 
     # ── What the screens show ────────────────────────────────────────
     def _fmt_value(self, value):

@@ -197,6 +197,128 @@ class TestCommGoals(TransactionCase):
         self.assertGreaterEqual(split['Not recorded'], 1)
         self.assertIn('Form in WhatsApp: ', cvs.breakdown_label)
 
+    # ── Where the counted people came from, and the report ──────────
+    def _candidates(self, phones):
+        Candidate = self.env['chat2work.candidate']
+        made = Candidate
+        for i, phone in enumerate(phones):
+            made |= Candidate.create({'name': 'Zzg Split %d' % i, 'phone': phone, 'stage': 'new'})
+        return made
+
+    def test_split_says_who_the_campaigns_reached_first(self):
+        if 'chat2work.candidate' not in self.env:
+            self.skipTest("Chat2Work is not installed")
+        a, b, c = self.people
+        inbound = self.env['contact.centre.campaign'].create({
+            'name': 'Zzg USSD push', 'campaign_type': 'inbound', 'channel': 'sms', 'contact_ids': [(6, 0, (a | c).ids)]})
+        self._message(a, 'outbound', days_ago=1)            # messaged, then joined: counts
+        self._message(b, 'outbound', status='failed', days_ago=1)   # never went out
+        goal = self._goal(-2, 5, measures=(('new_candidates', 10), ('new_contacts', 10)))
+        goal.campaign_ids |= inbound
+        # a: written the local way; b: only a failed message; c: on the inbound list; one stranger.
+        self._candidates(['099 000 0611', '+27990000622', '27990000633', '+27990000699'])
+        self.env.invalidate_all()
+        new, contacts = goal.measure_ids
+        split = new._split()
+        parts = {part['label']: part['count'] for part in split['parts']}
+        self.assertEqual(parts['Messaged by Zzg sign-up drive'], 1)
+        self.assertEqual(parts['On the contact list of Zzg USSD push'], 1, "a went to the first campaign, so only c is left")
+        self.assertGreaterEqual(parts['Reached by neither campaign'], 2)
+        self.assertEqual(sum(parts.values()), new.value, "the split adds up to the count")
+        self.assertEqual(split['campaigns'][str(inbound.id)], 2, "a and c are both on the inbound list")
+        self.assertFalse(contacts._split(), "only counts of people who join have a split")
+        line = self.env['contact.centre.workspace'].with_user(self.agent).ws_campaign(self.campaign.id)['goals'][0]['measures'][0]['reached']
+        self.assertEqual(line, '1 of these joined after this campaign messaged them')
+        table = goal._report_data()['splits']
+        self.assertEqual(table['columns'], ['New candidates'])
+        self.assertEqual([(row['label'], row['counts'][0]) for row in table['lines']][:2],
+                         [('Messaged by Zzg sign-up drive', 1), ('On the contact list of Zzg USSD push', 1)])
+        html = self.env['ir.actions.report']._render_qweb_html('comm_goals.report_goal', goal.ids)[0].decode()
+        self.assertIn('Where they came from', html)
+
+    def test_message_after_joining_does_not_count(self):
+        if 'chat2work.candidate' not in self.env:
+            self.skipTest("Chat2Work is not installed")
+        goal = self._goal(-3, 5, measures=(('new_candidates', 10),))
+        joined = self._candidates(['+27990000611'])
+        self._backdate(joined, 2)
+        self._message(self.people[0], 'outbound', days_ago=1)
+        self.env.invalidate_all()
+        self.assertEqual(goal.measure_ids._split()['campaigns'][str(self.campaign.id)], 0)
+
+    def test_split_is_kept_with_the_result(self):
+        if 'chat2work.candidate' not in self.env:
+            self.skipTest("Chat2Work is not installed")
+        self._message(self.people[0], 'outbound', days_ago=4)
+        joined = self._candidates(['+27990000611'])
+        self._backdate(joined, 3)
+        goal = self._goal(-5, -1, measures=(('new_candidates', 10),))
+        measure = goal.measure_ids
+        self.assertTrue(measure.frozen)
+        kept = measure._split()
+        self.assertEqual(kept['campaigns'][str(self.campaign.id)], 1)
+        self._message(self.people[1], 'outbound', days_ago=4)
+        late = self._candidates(['+27990000622'])
+        self._backdate(late, 3)
+        self.env.invalidate_all()
+        self.assertEqual(measure._split(), kept)
+
+    def test_report_page(self):
+        self._backdate(self.people, 3)
+        goal = self._goal(-5, -1, measures=(('new_contacts', 3), ('new_contacts', 5000), ('new_contacts', 0)))
+        data = goal.with_user(self.agent)._report_data()
+        self.assertTrue(data['finished'])
+        self.assertEqual(data['result_label'], 'Result')
+        met, short, no_target = data['rows']
+        self.assertIn('over', met['gap']) if goal.measure_ids[0].value > 3 else self.assertIn('on target', met['gap'])
+        self.assertEqual(met['tone'], 'ok')
+        self.assertTrue(short['gap'].endswith('short'))
+        self.assertEqual((short['tone'], short['tick']), ('warn', 100.0))
+        self.assertEqual((no_target['gap'], no_target['tick'], no_target['target']), ('', False, '—'))
+        html = self.env['ir.actions.report'].with_user(self.agent)._render_qweb_html('comm_goals.report_goal', goal.ids)[0].decode()
+        self.assertIn('Zzg goal', html)
+        self.assertIn('Zzg sign-up drive', html)
+        self.assertIn('Counting stopped at the end of the last day', html)
+        self.assertIn(short['gap'], html)
+        self.assertFalse(data['splits'])
+        self.assertNotIn('Where they came from', html)
+        running = self._goal(-2, 7)
+        self.assertEqual(running._report_data()['result_label'], 'So far')
+        self.assertIn('so far', running._report_data()['rows'][0]['gap'])
+        self.assertTrue(goal.action_report()['type'].startswith('ir.actions.'))
+
+    def test_report_cost_is_for_billing_people_only(self):
+        if 'comm.billing.event' not in self.env:
+            self.skipTest("Ops Costs is not installed")
+        boss = new_test_user(self.env, 'cg_boss', groups='base.group_user,contact_centre.group_contact_centre_agent,'
+                                                          'comm_billing_core.group_billing_user')
+        second = self.env['contact.centre.campaign'].create(
+            {'name': 'Zzg second', 'campaign_type': 'outbound', 'channel': 'whatsapp'})
+        for campaign, wamid, cost in ((self.campaign, 'wamid.ZZG1', 1.5), (self.campaign, 'wamid.ZZG2', 1.5),
+                                      (second, 'wamid.ZZG3', 3.0)):
+            self.env['contact.centre.message'].create({
+                'contact_id': self.people[0].id, 'campaign_id': campaign.id, 'channel': 'whatsapp', 'direction': 'outbound',
+                'status': 'delivered', 'message_timestamp': fields.Datetime.now(), 'body_text': 'Zzg',
+                'provider_message_id': wamid})
+            wa = self.env['whatsapp.message'].create(
+                {'message_id': wamid, 'wa_id': '27990000611', 'message_timestamp': fields.Datetime.now()})
+            event = self.env['comm.billing.event'].create({
+                'channel': 'whatsapp', 'category': 'marketing', 'provider': 'Meta',
+                'source_model': 'whatsapp.message', 'source_id': wa.id})
+            event.write({'price_local': cost, 'price_usd': cost / 16.0, 'fx_rate': 16.0,
+                         'currency_id': self.env.company.currency_id.id})
+        goal = self._goal(-1, 5, measures=(('messages_delivered', 10),))
+        goal.campaign_ids |= second
+        self.assertFalse(goal.with_user(self.agent)._report_data()['cost'])
+        cost = goal.with_user(boss)._report_data()['cost']
+        money = self.env.company.currency_id.format
+        self.assertEqual((cost['label'], cost['total']), ('Spent on 2 campaigns', money(6.0)))
+        self.assertEqual(cost['per'], money(2.0), "6.00 over the three messages delivered")
+        html = self.env['ir.actions.report'].with_user(self.agent)._render_qweb_html('comm_goals.report_goal', goal.ids)[0].decode()
+        self.assertNotIn('Spent on 2 campaigns', html)
+        html = self.env['ir.actions.report'].with_user(boss)._render_qweb_html('comm_goals.report_goal', goal.ids)[0].decode()
+        self.assertIn('Spent on 2 campaigns', html)
+
     def test_pick_list_only_offers_what_is_installed(self):
         keys = [key for key, _label in self.env['comm.goal.measure']._selection_kind()]
         self.assertIn('new_contacts', keys)

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Goals: product sales',
-    'version': '18.0.1.0.0',
+    'version': '18.0.1.0.1',
     'category': 'Communications',
     'summary': 'Count the sales of one product towards a goal: value and number of orders',
     'description': """

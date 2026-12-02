@@ -29,14 +29,14 @@ class ContactCentreWorkspace(models.AbstractModel):
         return self.env.company.currency_id.format(amount)
 
     @api.model
-    def _campaign_cost(self, campaign):
-        Event = self._billing()
-        if Event is None:
-            return False
-        Event.flush_model()
+    def _campaign_charges(self, campaign_ids):
+        """(cost in the company's currency, charges, charges with no rate, free
+        ones) for the messages these campaigns sent. Callers check _billing()."""
+        if not campaign_ids:
+            return 0.0, 0, 0, 0
+        self.env['comm.billing.event'].flush_model()
         self._flush()
-        params = {'campaign': campaign.id, 'currency': self.env.company.currency_id.id,
-                  'days': REPLY_DAYS}
+        params = {'campaigns': tuple(campaign_ids), 'currency': self.env.company.currency_id.id}
         self.env.cr.execute("""
             WITH charged AS (
                 SELECT e.id
@@ -44,14 +44,14 @@ class ContactCentreWorkspace(models.AbstractModel):
                   JOIN whatsapp_message w ON w.message_id = m.provider_message_id
                   JOIN comm_billing_event e
                     ON e.source_model = 'whatsapp.message' AND e.source_id = w.id
-                 WHERE m.campaign_id = %(campaign)s AND m.direction = 'outbound'
+                 WHERE m.campaign_id IN %(campaigns)s AND m.direction = 'outbound'
                    AND COALESCE(m.provider_message_id, '') <> ''
                 UNION
                 SELECT e.id
                   FROM contact_centre_message m
                   JOIN comm_billing_event e
                     ON e.source_model = 'sms.sms' AND e.source_id = m.sms_id
-                 WHERE m.campaign_id = %(campaign)s AND m.direction = 'outbound'
+                 WHERE m.campaign_id IN %(campaigns)s AND m.direction = 'outbound'
                    AND m.sms_id IS NOT NULL
             )
             SELECT COALESCE(SUM(e.price_local) FILTER (WHERE e.currency_id = %(currency)s), 0),
@@ -61,7 +61,14 @@ class ContactCentreWorkspace(models.AbstractModel):
               FROM comm_billing_event e
               JOIN charged USING (id)
         """, params)
-        cost, charges, unpriced, free = self.env.cr.fetchone()
+        return self.env.cr.fetchone()
+
+    @api.model
+    def _campaign_cost(self, campaign):
+        if self._billing() is None:
+            return False
+        params = {'campaign': campaign.id, 'days': REPLY_DAYS}
+        cost, charges, unpriced, free = self._campaign_charges(campaign.ids)
         # A reply: a contact who wrote back within a week of their campaign message.
         self.env.cr.execute("""
             SELECT COUNT(DISTINCT reply.contact_id)

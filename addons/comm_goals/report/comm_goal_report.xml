@@ -1,0 +1,152 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="action_report_goal" model="ir.actions.report">
+        <field name="name">Goal report</field>
+        <field name="model">comm.goal</field>
+        <field name="report_type">qweb-pdf</field>
+        <field name="report_name">comm_goals.report_goal</field>
+        <field name="report_file">comm_goals.report_goal</field>
+        <field name="print_report_name">'Goal report - %s' % object.name</field>
+        <field name="binding_model_id" ref="model_comm_goal"/>
+        <field name="binding_type">report</field>
+    </record>
+
+    <template id="report_goal">
+        <t t-call="web.html_container">
+            <t t-foreach="docs" t-as="doc">
+                <t t-call="web.external_layout">
+                    <t t-set="data" t-value="doc._report_data()"/>
+                    <div class="page" style="font-size: 13px;">
+                        <style>
+                            .cg_muted { color: #566070; }
+                            .cg_t { width: 100%; border-collapse: collapse; }
+                            .cg_t, .cg_t th, .cg_t td { border: 0 !important; }
+                            .cg_t th { text-align: left; font-size: 11px; color: #566070; font-weight: 600; padding: 6px 12px 6px 0; border-bottom: 1px solid #c5ccd5 !important; }
+                            .cg_t td { padding: 10px 12px 10px 0; border-bottom: 1px solid #e3e7ec !important; vertical-align: middle; }
+                            .cg_num { text-align: right; white-space: nowrap; }
+                            .cg_bar { position: relative; height: 22px; }
+                            .cg_track { position: absolute; left: 0; right: 0; top: 7px; height: 8px; background: #e3e7ec; }
+                            .cg_fill { position: absolute; left: 0; top: 7px; height: 8px; background: #0f766e; }
+                            .cg_tick { position: absolute; top: 0; height: 22px; width: 3px; margin-left: -3px; background: #1c2430; }
+                            .cg_tag { display: inline-block; white-space: nowrap; padding: 2px 8px; font-size: 11px; font-weight: 600; background: #eef1f4; color: #36404d; }
+                            .cg_tag.ok { background: #dcf3e6; color: #0b5132; }
+                            .cg_tag.warn { background: #fdeed8; color: #7a4100; }
+                            .cg_box { border: 1px solid #e3e7ec; padding: 10px 14px; }
+                            .cg_h { font-size: 15px; font-weight: 700; margin: 22px 0 8px; }
+                        </style>
+                        <h2 style="margin-bottom: 4px;" t-out="doc.name"/>
+                        <div class="cg_muted">
+                            <span class="cg_tag" t-out="data['state']"/>
+                            <span t-out="doc.period_label"/>
+                        </div>
+                        <div t-if="data['campaigns']" class="cg_muted" style="margin-top: 4px;">
+                            Campaigns: <t t-out="', '.join(data['campaigns'])"/>
+                        </div>
+
+                        <table class="cg_t" style="margin-top: 18px;">
+                            <thead>
+                                <tr>
+                                    <th style="width: 30%;">What is counted</th>
+                                    <th style="width: 28%;">
+                                        <span style="display: inline-block; width: 3px; height: 11px; background: #1c2430;"/> Target
+                                        <span style="display: inline-block; width: 16px; height: 8px; background: #0f766e; margin-left: 10px;"/> <t t-out="data['result_label']"/>
+                                    </th>
+                                    <th class="cg_num">Target</th>
+                                    <th class="cg_num" t-out="data['result_label']"/>
+                                    <th>Against target</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <tr t-foreach="data['rows']" t-as="row">
+                                    <td>
+                                        <b t-out="row['name']"/>
+                                        <div class="cg_muted" style="font-size: 11px;" t-out="row['hint']"/>
+                                        <div t-if="row['breakdown']" class="cg_muted" style="font-size: 11px;">
+                                            <t t-foreach="row['breakdown']" t-as="part"><t t-if="not part_first">, </t><b t-out="part['count']"/> <t t-out="part['label']"/></t>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <div class="cg_bar">
+                                            <div class="cg_track"/>
+                                            <div class="cg_fill" t-attf-style="width: #{row['fill']}%;"/>
+                                            <div t-if="row['tick'] is not False" class="cg_tick" t-attf-style="left: #{row['tick']}%;"/>
+                                        </div>
+                                    </td>
+                                    <td class="cg_num" t-out="row['target']"/>
+                                    <td class="cg_num"><b t-out="row['value']"/></td>
+                                    <td>
+                                        <span t-if="row['gap']" t-attf-class="cg_tag #{row['tone']}" t-out="row['gap']"/>
+                                        <span t-else="" class="cg_muted" t-out="row['standing']"/>
+                                    </td>
+                                </tr>
+                                <tr t-if="not data['rows']">
+                                    <td colspan="5" class="cg_muted">Nothing is counted on this goal yet.</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                        <div class="cg_muted" style="font-size: 11px; margin-top: 6px;">
+                            Each line counts everyone in the goal's period, not only the people a campaign reached.
+                            <t t-if="data['finished']">Counting stopped at the end of the last day.</t>
+                            <t t-else="">The goal has not finished, so these numbers can still move.</t>
+                        </div>
+
+                        <div t-if="data['splits']" style="page-break-inside: avoid;">
+                            <div class="cg_h">Where they came from</div>
+                            <table class="cg_t">
+                                <thead>
+                                    <tr>
+                                        <th/>
+                                        <th t-foreach="data['splits']['columns']" t-as="column" class="cg_num" style="white-space: normal; width: 20%;" t-out="column"/>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <tr t-foreach="data['splits']['lines']" t-as="line">
+                                        <td t-out="line['label']"/>
+                                        <td t-foreach="line['counts']" t-as="count" class="cg_num" t-out="count"/>
+                                    </tr>
+                                    <tr>
+                                        <td><b>All counted</b></td>
+                                        <td t-foreach="data['splits']['totals']" t-as="total" class="cg_num"><b t-out="total"/></td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                            <div class="cg_muted" style="font-size: 11px; margin-top: 6px;">
+                                The goal counts everyone. This split is for information only.
+                                A person is put down to a campaign when their phone number matches someone it messaged before they joined,
+                                or someone on the contact list of an inbound campaign.
+                            </div>
+                        </div>
+
+                        <div t-if="data['cost']" style="page-break-inside: avoid;">
+                            <div class="cg_h">Cost</div>
+                            <table style="width: 100%; border: 0;">
+                                <tr>
+                                    <td style="width: 50%; padding-right: 8px; border: 0;">
+                                        <div class="cg_box">
+                                            <div class="cg_muted" style="font-size: 11px;" t-out="data['cost']['label']"/>
+                                            <div style="font-size: 18px; font-weight: 700;" t-out="data['cost']['total']"/>
+                                        </div>
+                                    </td>
+                                    <td style="width: 50%; padding-left: 8px; border: 0;">
+                                        <div t-if="data['cost']['per']" class="cg_box">
+                                            <div class="cg_muted" style="font-size: 11px;" t-out="data['cost']['per_label']"/>
+                                            <div style="font-size: 18px; font-weight: 700;" t-out="data['cost']['per']"/>
+                                        </div>
+                                    </td>
+                                </tr>
+                            </table>
+                            <div class="cg_muted" style="font-size: 11px; margin-top: 6px;">
+                                What the campaigns' own messages were charged, over their whole run.
+                                <t t-out="data['cost']['note']"/>
+                            </div>
+                        </div>
+
+                        <div class="cg_muted" style="font-size: 11px; margin-top: 22px;">
+                            Report made on <t t-out="data['printed']"/>. All numbers come straight from the database.
+                        </div>
+                    </div>
+                </t>
+            </t>
+        </t>
+    </template>
+</odoo>
