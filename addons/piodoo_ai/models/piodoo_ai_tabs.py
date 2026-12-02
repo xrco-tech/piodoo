@@ -69,6 +69,15 @@ TABS = {
         'places': ["Sidekick in the Chat2Work workspace", "The chat on this screen"],
         'who': "Chat2Work agents",
     },
+    'flow_assistant': {
+        'skills': [('library', "Library", 'reads',
+                    "Look something up in what the Library lets the public chatbot read.", [LIBRARY_TOOL])],
+        'asks_first': False,
+        'library': 'public',
+        'crons': [],
+        'places': ["\"AI reply\" steps in Interaction Flows that pick it"],
+        'who': "Customers who reach a flow step that uses it",
+    },
     'reply_helper': {
         'skills': [], 'asks_first': False, 'library': False,
         'crons': [('contact_centre_ai_copilot.ir_cron_ai_copilot',
@@ -117,8 +126,8 @@ class PiodooAiAgentTabs(models.Model):
         self.ensure_one()
         tabs = TABS.get(self.base_key or self.key) or {'skills': [], 'asks_first': False, 'library': False,
                                                        'crons': [], 'places': [], 'who': ''}
-        if self.base_key:
-            # A copy is met on this screen only, by administrators.
+        if self.base_key and self._spec()['chat']:
+            # A copy of a chat agent is met on this screen only, by administrators.
             tabs = dict(tabs, crons=[], places=[_("The chat on this screen")],
                         who=_("Administrators who are also: %s", tabs['who']))
         return tabs
@@ -177,10 +186,20 @@ class PiodooAiAgentTabs(models.Model):
         space = self._tabs()['library']
         return (self.env.get('sediba.assistant') if space else None), space
 
+    def _library_where(self):
+        """How the Library is asked what this agent may read: by the switch
+        of the app it works in, or by the public switch for one that talks
+        to customers."""
+        space = self._tabs()['library']
+        return {'space': False, 'public': True} if space == 'public' else {'space': space}
+
+    def _library_findings(self):
+        return self._library()[0]._findings(**self._library_where())
+
     def _library_allowed(self):
         """(docs, topics) the Library lets this agent read."""
-        Assistant, space = self._library()
-        return Assistant._docs(space), Assistant._findings(space).mapped('topic_id')
+        Assistant = self._library()[0]
+        return Assistant._docs(**self._library_where()), self._library_findings().mapped('topic_id')
 
     def _doc_row(self, doc, allowed=True):
         version = doc._published() if allowed else doc.env['sediba.doc.version']
@@ -202,7 +221,7 @@ class PiodooAiAgentTabs(models.Model):
         if Assistant is None:
             return {'reads': True, 'installed': False}
         docs, topics = self._library_allowed()
-        findings = Assistant._findings(space)
+        findings = self._library_findings()
         chosen = self._knowledge()
         Doc, Topic = self.env['sediba.doc'].sudo(), self.env['sediba.topic'].sudo()
         items = [self._doc_row(doc, doc in docs) for doc in Doc.browse(chosen['docs']).exists()]
@@ -269,11 +288,9 @@ class PiodooAiAgentTabs(models.Model):
         Event = self.env.get('comm.billing.event')
         if Event is None or not self._spec():
             return None
-        source, feature = self._usage_tag()
         start = fields.Datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         groups = Event.sudo()._read_group(
-            [('source', '=', source), ('feature', '=', feature), ('event_date', '>=', start)],
-            [], ['price_local:sum'])
+            self._usage_where() + [('event_date', '>=', start)], [], ['price_local:sum'])
         return groups[0][0] or 0.0
 
     def _cap_reached(self):
@@ -391,7 +408,7 @@ class PiodooAiAgentTabs(models.Model):
         agent = self._library_agent(agent_id)
         docs, topics = agent._library_allowed()
         chosen = agent._knowledge()
-        findings = agent._library()[0]._findings(agent._tabs()['library'])
+        findings = agent._library_findings()
         return ([agent._doc_row(doc) for doc in docs if doc.id not in chosen['docs']]
                 + [agent._topic_row(topic, findings) for topic in topics if topic.id not in chosen['topics']])
 

@@ -260,3 +260,156 @@ class TestOwnAgentChats(TransactionCase):
         path = 'odoo.addons.chat2work_workspace.models.chat2work_sidekick'
         with patch(path + '._api_key', lambda env: 'test-key'):
             self._check(base, copy, 'list_bookings', path + '.requests.post')
+
+
+@tagged('post_install', '-at_install')
+class TestFlowAgents(TransactionCase):
+    """An agent a flow step can pick, with a made-up one in place of the real engine."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.Agent = cls.env['piodoo.ai.agent']
+        cls.agent = cls.Agent.create({'key': 'test_flow', 'name': 'Front desk', 'works_in': 'Flows'})
+        cls.chat = cls.Agent.create({'key': 'test_bot', 'name': 'Tester'})
+        spec = {'addon': 'web', 'path': 'x', 'prompt': 'PROMPT', 'llm': 'LLM', 'llm_param': False,
+                'usage': (False, 'test_flow'), 'chat': False, 'pick': True}
+        extra = {'skills': [('library', "Library", 'reads', "Looks things up.", [tabs.LIBRARY_TOOL])],
+                 'asks_first': False, 'library': False, 'crons': [], 'places': ["Flows"], 'who': "Customers"}
+        fake = types.SimpleNamespace(PROMPT=BUILT_IN, LLM='claude-haiku-4-5')
+        for target in (
+                patch.dict(mod.FEATURES, {'test_flow': spec, 'test_bot': dict(spec, chat='cc', pick=False)}),
+                patch.dict(tabs.TABS, {'test_flow': extra}),
+                patch.object(type(cls.Agent), '_installed_addons', lambda self: {'web'}),
+                patch.object(type(cls.Agent), '_feature_module', lambda self: fake)):
+            target.start()
+            cls.addClassCleanup(target.stop)
+
+    def test_no_agent_picked_is_as_before(self):
+        self.assertIsNone(self.Agent._for_step(7))
+        self.assertEqual(self.Agent._step_picks([7]), {})
+
+    def test_a_picked_agent_runs_the_step(self):
+        self.Agent._pick_for_step(7, self.agent.id)
+        self.assertEqual(self.Agent._step_picks([7, 8]), {7: self.agent.id})
+        told = self.Agent._for_step(7)
+        self.assertEqual(told['wording'], BUILT_IN)
+        self.assertEqual(told['model'], 'claude-haiku-4-5')
+        self.assertTrue(told['library'])
+        self.assertIsNone(told['only'])
+        self.assertEqual(told['feature'], 'test_flow')
+        self.assertEqual(told['stopped'], '')
+        # What is set on the agent reaches the step.
+        self.Agent.ui_save(self.agent.id, "Greet first.")
+        self.Agent.ui_set_skill(self.agent.id, 'library', False)
+        told = self.Agent._for_step(7)
+        self.assertEqual(told['wording'], "Greet first.")
+        self.assertFalse(told['library'])
+        self.Agent.ui_pause(self.agent.id, True)
+        self.assertIn('paused', self.Agent._for_step(7)['stopped'])
+        # Taking the pick away puts the step back on its own instructions.
+        self.Agent._pick_for_step(7, False)
+        self.assertIsNone(self.Agent._for_step(7))
+
+    def test_a_copy_can_be_picked_and_has_its_own_cost(self):
+        copy = self.Agent.ui_new(self.agent.id, "Night desk", '', True)
+        self.assertEqual(copy['status'], 'live')
+        self.assertEqual(copy['works'], ['Flows'])
+        self.assertTrue(copy['pick'])
+        self.assertIn('Night desk', [row['name'] for row in self.Agent._flow_agents()])
+        self.Agent._pick_for_step(7, self.agent.id)
+        self.Agent._pick_for_step(7, copy['id'])       # a step is answered by one agent
+        told = self.Agent._for_step(7)
+        self.assertEqual(told['name'], 'Night desk')
+        self.assertEqual(told['feature'], self.Agent.browse(copy['id']).key)
+        # A copied flow keeps its picks; a deleted step is forgotten.
+        self.Agent._copy_step_picks({7: 70, 9: 90})
+        self.assertEqual(self.Agent._step_picks([70, 90]), {70: copy['id']})
+        self.Agent._forget_steps([7])
+        self.assertIsNone(self.Agent._for_step(7))
+        # Deleting the agent puts its steps back on their own instructions.
+        self.Agent.ui_delete(copy['id'])
+        self.assertIsNone(self.Agent._for_step(70))
+
+    def test_only_a_flow_agent_can_be_picked(self):
+        with self.assertRaises(UserError):
+            self.Agent._pick_for_step(7, self.chat.id)
+        self.assertEqual([row['name'] for row in self.Agent._flow_agents()], ['Front desk'])
+        home = self.Agent.ui_home()
+        self.assertEqual({base['name']: base['pick'] for base in home['bases']}, {'Front desk': True, 'Tester': False})
+
+
+@tagged('post_install', '-at_install')
+class TestFlowStepWithAgent(TransactionCase):
+    """A real "AI reply" step answered by the Customer assistant, where the
+    flow engine is installed. The AI service is never called."""
+
+    def setUp(self):
+        super().setUp()
+        if self.env.get('comm.chatbot.llm') is None:
+            self.skipTest("The flow engine is not installed.")
+        self.Agent = self.env['piodoo.ai.agent']
+        self.agent = self.Agent.search([('key', '=', 'flow_assistant')])
+        channel = self.env.ref('comm_chatbot.channel_whatsapp')
+        self.bot = self.env['comm.bot'].create({
+            'name': 'Agent test', 'engine_mode': 'shadow', 'channel_ids': [(6, 0, channel.ids)],
+            'default_language': 'en_US'})
+        Step = self.env['comm.bot.step']
+        self.after = Step.create({'bot_id': self.bot.id, 'name': 'after', 'kind': 'end', 'end_outcome': 'done'})
+        self.step = Step.create({'bot_id': self.bot.id, 'name': 'answer', 'kind': 'llm',
+                                 'llm_system_prompt': 'Own instructions.', 'llm_content_filter': 'none',
+                                 'next_step_id': self.after.id})
+        partner = self.env['res.partner'].create({'name': 'Test Contact', 'mobile': '27830000000'})
+        self.conversation = self.env['comm.conversation'].create({
+            'partner_id': partner.id, 'bot_id': self.bot.id, 'primary_channel_id': channel.id})
+        self.seen = []
+
+    def _run(self):
+        from odoo.addons.comm_chatbot.models.runtime import llm_client
+        Llm = self.env['comm.chatbot.llm']
+
+        def loop(inner, step, model, api_key, system_prompt, messages, tools, conversation, interaction):
+            self.seen.append({'model': model, 'system': system_prompt,
+                              'tools': [tool['name'] for tool in tools],
+                              'agent': inner.env.context.get('comm_chatbot_agent')})
+            raise llm_client.LlmLimitExceeded('stopped by the test')
+
+        with patch.object(llm_client, '_ANTHROPIC_AVAILABLE', True), \
+                patch.object(type(Llm), '_get_api_key', lambda inner: 'test-key'), \
+                patch.object(type(Llm), '_call_model_loop', loop):
+            return Llm._run_llm_step(self.step, self.conversation, None)
+
+    def test_step_runs_as_the_picked_agent(self):
+        self._run()
+        self.assertTrue(self.seen[0]['system'].startswith('Own instructions.'))
+        self.assertIsNone(self.seen[0]['agent'])
+        # The builder picks the agent, and the step then runs on what the agent is told.
+        Flows = self.env.get('sediba.flows')
+        if Flows is not None:
+            self.assertIn('Customer assistant', [row['name'] for row in Flows.load(self.bot.id)['ai_agents']])
+            out = Flows.save_step(self.step.id, {'llm_agent_id': self.agent.id})
+            self.assertEqual([s['llm_agent_id'] for s in out['steps'] if s['id'] == self.step.id], [self.agent.id])
+        else:
+            self.Agent._pick_for_step(self.step.id, self.agent.id)
+        self.Agent.ui_save(self.agent.id, "You are the front desk.")
+        self._run()
+        seen = self.seen[1]
+        self.assertTrue(seen['system'].startswith("You are the front desk."))
+        self.assertNotIn('Own instructions.', seen['system'])
+        self.assertIn('Safety rules', seen['system'])
+        self.assertEqual(seen['model'], 'claude-haiku-4-5')
+        self.assertEqual(seen['agent']['feature'], 'flow_assistant')
+        if self.env.get('sediba.assistant') is not None:
+            self.assertIn('look_up_reference', seen['tools'])
+        self.assertEqual(self.Agent.ui_agent(self.agent.id)['steps'], [{'flow': 'Agent test', 'step': 'answer'}])
+        # Paused, the step is not run at all and the flow carries on.
+        self.Agent.ui_pause(self.agent.id, True)
+        self.assertEqual(self._run(), self.after)
+        self.assertEqual(len(self.seen), 2)
+        # A copied flow keeps the pick; deleting the step forgets it.
+        if Flows is not None:
+            new = self.env['comm.bot'].browse(Flows.duplicate_flow(self.bot.id))
+            copied = new.step_ids.filtered(lambda s: s.kind == 'llm')
+            self.assertEqual(self.Agent._step_picks(copied.ids), {copied.id: self.agent.id})
+            Flows.delete_step(self.step.id)
+            self.assertEqual(self.Agent._step_picks([self.step.id]), {})

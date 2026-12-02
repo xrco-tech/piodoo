@@ -200,11 +200,23 @@ class SedibaFlows(models.AbstractModel):
             },
             'channels': self._channels(),
             'forms': self._forms(),
+            'ai_agents': self._ai_agents(),
             'flows': [{'id': b.id, 'name': b.name}
                       for b in self.env['comm.bot'].search([('id', '!=', bot.id)])],
             'steps': [dict(self._step(s, bot), reached=reached.get(s.id, 0))
                       for s in steps],
         }
+
+    # The AI Agents app, when installed: an "AI reply" step can pick one of
+    # its agents instead of carrying its own instructions.
+    def _ai(self):
+        return self.env.get('piodoo.ai.agent')
+
+    def _ai_agents(self):
+        return self._ai()._flow_agents() if self._ai() is not None else []
+
+    def _ai_pick(self, step):
+        return self._ai()._step_picks([step.id]).get(step.id, False) if self._ai() is not None else False
 
     def _form_adapters(self):
         """The channels that can send a form, as (channel, adapter)."""
@@ -267,6 +279,7 @@ class SedibaFlows(models.AbstractModel):
             'end_outcome': step.end_outcome or '',
             'llm_prompt': step.llm_system_prompt or '',
             'llm_use_sediba': step.llm_use_sediba,
+            'llm_agent_id': self._ai_pick(step) if step.kind == 'llm' else False,
             'form_key': self._step_form_key(step) if step.kind == 'form' else '',
             'form_button': step.form_button or '',
             'form_prefill': [{'name': name, 'value': value}
@@ -677,6 +690,8 @@ class SedibaFlows(models.AbstractModel):
                 })
         for variable in bot.variable_ids:
             variable.copy({'bot_id': new.id})
+        if self._ai() is not None:
+            self._ai()._copy_step_picks({old: copy.id for old, copy in steps.items()})
         new.write({
             'entry_step_id': moved(bot.entry_step_id).id or False,
             'on_error_step_id': moved(bot.on_error_step_id).id or False,
@@ -794,6 +809,8 @@ class SedibaFlows(models.AbstractModel):
                 if (row.get('name') or '').strip()}
         if write:
             step.write(write)
+        if 'llm_agent_id' in vals and self._ai() is not None:
+            self._ai()._pick_for_step(step.id, vals['llm_agent_id'])
         if 'form_key' in vals:
             code, _sep, form_id = (vals['form_key'] or '').partition(':')
             for channel, adapter in self._form_adapters():
@@ -901,6 +918,9 @@ class SedibaFlows(models.AbstractModel):
         """Remove a step. Whatever led to it now leads to the step after it,
         so deleting one step from the middle does not cut the flow in two."""
         step = self.env['comm.bot.step'].browse(step_id)
+        step.check_access('unlink')
+        if self._ai() is not None:
+            self._ai()._forget_steps([step.id])
         bot = step.bot_id
         after = step.next_step_id if step.kind not in BRANCHING else step.browse()
         if after == step:

@@ -94,7 +94,7 @@
                         <span t-else="">Runs and cost show once Ops Costs is installed</span>
                     </div>
                     <div class="o_pai_card_btns">
-                        <button t-if="agent.chat" class="btn btn-light btn-sm" t-on-click="() => this.duplicate(agent)">Duplicate</button>
+                        <button t-if="agent.can_copy" class="btn btn-light btn-sm" t-on-click="() => this.duplicate(agent)">Duplicate</button>
                         <button class="btn btn-light btn-sm" t-on-click="() => this.open(agent)">
                             <t t-if="agent.chat">Chat</t><t t-else="">Open</t>
                         </button>
@@ -113,7 +113,7 @@
                 <span class="o_pai_muted">/</span>
                 <b t-esc="agent.name"/>
                 <span class="o_pai_grow"/>
-                <button t-if="agent.chat" class="btn btn-light btn-sm" t-on-click="() => this.duplicate(agent)">Duplicate</button>
+                <button t-if="agent.can_copy" class="btn btn-light btn-sm" t-on-click="() => this.duplicate(agent)">Duplicate</button>
                 <button t-if="agent.own" class="btn btn-light btn-sm" t-on-click="() => this.remove()">Delete</button>
                 <button t-if="agent.paused" class="btn btn-primary btn-sm" t-on-click="() => this.resume()">Resume</button>
                 <button t-else="" class="btn btn-light btn-sm" t-on-click="() => this.pause()">Pause</button>
@@ -228,6 +228,10 @@
                         <div class="o_pai_hint">
                             <b>Nobody chats with this agent.</b>
                             <span t-if="agent.runs_note" t-esc="agent.runs_note + '.'"/>
+                            <t t-if="agent.pick">
+                                <span t-if="!agent.steps.length" class="o_pai_muted">No flow step uses it yet. Pick it under "Answered by" on an "AI reply" step in Interaction Flows.</span>
+                                <span t-else="">Used by: <t t-foreach="agent.steps" t-as="use" t-key="use_index"><t t-if="use_index">, </t><t t-esc="use.flow"/> › <t t-esc="use.step"/></t>.</span>
+                            </t>
                         </div>
                         <h2>Runs by day, last 30 days</h2>
                         <div t-if="!agent.usage" class="o_pai_muted">Runs and cost show once Ops Costs is installed.</div>
@@ -485,7 +489,8 @@
                 </div>
                 <div class="text-muted small">
                     <t t-if="props.source">The copy starts with the same wording, skills, knowledge, model and limits. </t>
-                    It is marked "Test only": administrators chat with it on this screen, and nothing changes for the people who use the built-in agent. It keeps its own chats and its own cost.
+                    <t t-if="forFlows">Nothing uses it until a flow step picks it, under "Answered by" on an "AI reply" step in Interaction Flows. It keeps its own cost.</t>
+                    <t t-else="">It is marked "Test only": administrators chat with it on this screen, and nothing changes for the people who use the built-in agent. It keeps its own chats and its own cost.</t>
                 </div>
             </div>
             <t t-set-slot="footer">

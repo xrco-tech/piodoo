@@ -58,6 +58,17 @@
         <field name="fixed_note">The CV form it fills in, and the limit of five jobs and five schools or courses, are fixed in code.</field>
     </record>
 
+    <record id="agent_flow_assistant" model="piodoo.ai.agent">
+        <field name="key">flow_assistant</field>
+        <field name="sequence">25</field>
+        <field name="name">Customer assistant</field>
+        <field name="color">#0369a1</field>
+        <field name="works_in">Interaction Flows</field>
+        <field name="description">Answers customers inside a flow, on the "AI reply" steps that pick it.</field>
+        <field name="runs_note">Runs when a customer reaches a flow step that uses it</field>
+        <field name="fixed_note">The safety rules, the step's own tools, what one answer may cost and where the flow goes next are set on the flow step and in code. They are added to this wording, not replaced by it.</field>
+    </record>
+
     <record id="agent_job_sorter" model="piodoo.ai.agent">
         <field name="key">job_sorter</field>
         <field name="sequence">60</field>

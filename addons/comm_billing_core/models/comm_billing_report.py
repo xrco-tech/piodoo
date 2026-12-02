@@ -87,6 +87,12 @@ class CommBillingReport(models.AbstractModel):
 
     @api.model
     def _feature_label(self, feature):
+        # An agent of the AI Agents app (when installed) files its cost under its own name.
+        Agent = self.env.get('piodoo.ai.agent')
+        if Agent is not None and feature:
+            agent = Agent.sudo().search([('key', '=', feature)], limit=1)
+            if agent:
+                return _('%s (AI)', agent.name)
         return {
             'sidekick': _('Sidekick (AI)'),
             'ai_ops': _('Sidekick (AI)'),

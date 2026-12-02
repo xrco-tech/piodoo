@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'AI Agents',
-    'version': '18.0.1.3.0',
+    'version': '18.0.1.4.0',
     'category': 'Productivity',
     'summary': 'Every assistant in piodoo in one place: what it is told and what it costs',
     'description': """
@@ -16,6 +16,9 @@ One screen for the assistants that already work inside piodoo.
 - Skills: switch off a group of an agent's tools. Knowledge: narrow what it
   reads from the Library. Triggers: the timers it runs on. Limits: its model,
   a monthly spending limit and a limit for one answer.
+- Customer assistant: an agent an "AI reply" step of an Interaction Flow can
+  pick, so its wording, knowledge, model and limits are set once for every
+  flow that uses it.
 - Pause: switch an agent off until someone resumes it.
 - New agent and Duplicate: make a copy of an agent people chat with, to try
   other wording, skills, a model or limits. A copy is met only in the chat on

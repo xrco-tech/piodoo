@@ -58,6 +58,15 @@ FEATURES = {
         'prompt': 'SYSTEM', 'llm': 'DEFAULT_MODEL', 'llm_param': 'chat2work.cv_rebuild_model',
         'usage': ('chat2work', 'cv_rebuild'), 'chat': False,
     },
+    # Answers customers inside an Interaction Flow, on the "AI reply" steps
+    # that pick it (`pick`). Its cost is filed by feature alone, because the
+    # flow decides which app a conversation belongs to.
+    'flow_assistant': {
+        'addon': 'comm_chatbot',
+        'path': 'odoo.addons.comm_chatbot.models.runtime.llm_client',
+        'prompt': 'ASSISTANT_PROMPT', 'llm': 'ASSISTANT_MODEL', 'llm_param': False,
+        'usage': (False, 'flow_assistant'), 'chat': False, 'pick': True,
+    },
     'job_sorter': {
         'addon': 'chat2work_jobs',
         'path': 'odoo.addons.chat2work_jobs.models.chat2work_occupation',
@@ -187,9 +196,11 @@ class PiodooAiAgent(models.Model):
     # ── Runs and cost, from billing ──────────────────────────────────────────
 
     def _usage_domain(self, days=DAYS):
+        return self._usage_where() + [('event_date', '>=', fields.Datetime.now() - timedelta(days=days))]
+
+    def _usage_where(self):
         source, feature = self._usage_tag()
-        return [('source', '=', source), ('feature', '=', feature),
-                ('event_date', '>=', fields.Datetime.now() - timedelta(days=days))]
+        return [('feature', '=', feature)] + ([('source', '=', source)] if source else [])
 
     def _money(self, amount, currency):
         if not currency:

@@ -108,6 +108,15 @@ class NewAgentDialog extends Component {
         return this.props.source ? _t("Duplicate %s", this.props.source.name) : _t("New agent");
     }
 
+    /** The agent being made is one a flow step picks, not one people chat with here. */
+    get forFlows() {
+        if (this.props.source) {
+            return Boolean(this.props.source.pick);
+        }
+        const base = this.props.bases.find((row) => row.id === Number(this.state.base));
+        return Boolean(base && base.pick);
+    }
+
     get ready() {
         return Boolean(this.state.name.trim()) && (this.props.source || this.state.base) && !this.state.busy;
     }
@@ -266,11 +275,17 @@ export class AiAgents extends Component {
         const agent = this.state.agent;
         this.dialog.add(ConfirmationDialog, {
             title: _t("Delete %s?", agent.name),
-            body: _t(
-                "The agent, its wording and its settings are removed and cannot be brought back. Its chats stay, in the list of %s, and what it cost is counted with %s from then on.",
-                agent.base_name,
-                agent.base_name
-            ),
+            body: agent.pick
+                ? _t(
+                      "The agent, its wording and its settings are removed and cannot be brought back. Flow steps that use it (%s now) go back to their own instructions, which may be empty. What it cost is counted with %s from then on.",
+                      agent.uses,
+                      agent.base_name
+                  )
+                : _t(
+                      "The agent, its wording and its settings are removed and cannot be brought back. Its chats stay, in the list of %s, and what it cost is counted with %s from then on.",
+                      agent.base_name,
+                      agent.base_name
+                  ),
             confirmLabel: _t("Delete"),
             cancelLabel: _t("Cancel"),
             confirm: async () => {

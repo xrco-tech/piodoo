@@ -683,7 +683,8 @@ export class SedibaFlows extends Component {
             return step.condition;
         }
         if (step.kind === "llm") {
-            return step.llm_prompt;
+            const agent = this.aiAgent(step);
+            return agent ? _t("Answered by %s", agent.name) : step.llm_prompt;
         }
         if (step.kind === "set_variable") {
             return step.variable_name ? `${step.variable_name} = ${step.variable_value}` : "";
@@ -964,6 +965,7 @@ export class SedibaFlows extends Component {
                 end_outcome: d.end_outcome,
                 llm_prompt: d.llm_prompt,
                 llm_use_sediba: d.llm_use_sediba,
+                llm_agent_id: d.llm_agent_id,
                 jump_return: d.jump_return,
                 variable_name: d.variable_name,
                 variable_value: d.variable_value,
@@ -974,6 +976,11 @@ export class SedibaFlows extends Component {
                 overrides: d.overrides,
             },
         ]);
+    }
+
+    /** The agent of the AI Agents app that answers this step, if it picked one. */
+    aiAgent(step) {
+        return step.llm_agent_id && (this.state.data.ai_agents || []).find((a) => a.id === step.llm_agent_id);
     }
 
     setField(name, value, isId) {
