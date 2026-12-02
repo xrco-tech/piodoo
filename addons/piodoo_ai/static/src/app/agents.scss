@@ -76,6 +76,7 @@
 }
 .o_pai_tag_live { border-color: var(--pai-ok); color: var(--pai-ok); }
 .o_pai_tag_test { border-color: var(--pai-warn); color: var(--pai-warn); }
+.o_pai_tag_paused { border-color: var(--pai-warn); background: var(--pai-warn); color: var(--pai-warn-bg); }
 
 .o_pai_chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .o_pai_chip {
