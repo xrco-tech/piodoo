@@ -85,6 +85,8 @@ class PiodooAiAgent(models.Model):
 
     key = fields.Char(required=True, readonly=True, index=True,
                       help='The name the assistant asks for its wording by.')
+    base_key = fields.Char(readonly=True, index=True,
+                           help='For an agent made on the screen: the built-in assistant it runs on.')
     name = fields.Char(required=True)
     sequence = fields.Integer(default=100)
     description = fields.Text()
@@ -106,11 +108,29 @@ class PiodooAiAgent(models.Model):
         `default`, its built-in wording. Never raises: a problem here must not
         stop the assistant."""
         try:
-            agent = self.sudo().search([('key', '=', key)], limit=1)
-            return (agent.instructions or '').strip() or default
+            return (self._by_key(key).instructions or '').strip() or default
         except Exception:  # noqa: BLE001
             _logger.exception("piodoo_ai: could not read the wording for %s", key)
             return default
+
+    @api.model
+    def _copy_in_context(self):
+        """The agent made on the screen that this request is a chat with, or
+        an empty recordset. Only an administrator's chat on the AI Agents
+        screen names one, so nobody else can pick which agent answers."""
+        copy_id = self.env.context.get('piodoo_ai_copy')
+        if not copy_id or not self.env.user.has_group('base.group_system'):
+            return self.browse()
+        return self.sudo().browse(int(copy_id)).exists().filtered('base_key')
+
+    @api.model
+    def _by_key(self, key):
+        """The agent the assistant `key` is running as: the built-in one, or
+        the copy of it that is being chatted with."""
+        copy = self._copy_in_context()
+        if copy and copy.base_key == key:
+            return copy
+        return self.sudo().search([('key', '=', key)], limit=1)
 
     # ── Reading an assistant's own add-on ────────────────────────────────────
 
@@ -122,7 +142,18 @@ class PiodooAiAgent(models.Model):
 
     def _spec(self):
         self.ensure_one()
-        return FEATURES.get(self.key)
+        return FEATURES.get(self.base_key or self.key)
+
+    def _base(self):
+        """The built-in agent this one runs on (itself, for a built-in one)."""
+        self.ensure_one()
+        return self.sudo().search([('key', '=', self.base_key)], limit=1) if self.base_key else self
+
+    def _usage_tag(self):
+        """(source, feature) its calls are filed under in billing. A copy has
+        its own feature, so its runs and cost are not mixed with the original's."""
+        source, feature = self._spec()['usage']
+        return source, (self.key if self.base_key else feature)
 
     def _feature_module(self):
         spec = self._spec()
@@ -156,7 +187,7 @@ class PiodooAiAgent(models.Model):
     # ── Runs and cost, from billing ──────────────────────────────────────────
 
     def _usage_domain(self, days=DAYS):
-        source, feature = self._spec()['usage']
+        source, feature = self._usage_tag()
         return [('source', '=', source), ('feature', '=', feature),
                 ('event_date', '>=', fields.Datetime.now() - timedelta(days=days))]
 
@@ -223,6 +254,8 @@ class PiodooAiAgent(models.Model):
             'changed_by': last.user_id.name if last else '',
             'chat': bool(self._spec()['chat']),
             'usage': self._usage(),
+            'own': bool(self.base_key),
+            'base_name': self._base().name if self.base_key else '',
         }
 
     def _own(self, agent_id):
@@ -240,7 +273,9 @@ class PiodooAiAgent(models.Model):
         works = []
         for card in cards:
             works += [name for name in card['works'] if name not in works]
-        return {'agents': cards, 'works': works}
+        # What a new agent can be built on: the built-in ones people chat with.
+        bases = [{'id': card['id'], 'name': card['name']} for card in cards if card['chat'] and not card['own']]
+        return {'agents': cards, 'works': works, 'bases': bases}
 
     @api.model
     def ui_agent(self, agent_id):
@@ -319,9 +354,30 @@ class PiodooAiAgent(models.Model):
             raise AccessError(blocked)
         return agent
 
-    def _cc_own(self, chat_id=False):
-        domain = [('user_id', '=', self.env.uid)] + ([('id', '=', int(chat_id))] if chat_id else [])
-        return self.env['contact.centre.ai.chat'].search(domain, limit=1 if chat_id else CHAT_LIMIT)
+    def _chat_domain(self, chat_id=False):
+        """The person's own chats with this agent. The chats of a copy are
+        kept apart from those of the agent it was copied from."""
+        self.ensure_one()
+        Link = self.env['piodoo.ai.agent.chat'].sudo()
+        if self.base_key:
+            mine = ('id', 'in', Link.search([('agent_id', '=', self.id)]).mapped('chat_id'))
+        else:
+            mine = ('id', 'not in', Link.search([('kind', '=', self._spec()['chat'])]).mapped('chat_id'))
+        return [('user_id', '=', self.env.uid), mine] + ([('id', '=', int(chat_id))] if chat_id else [])
+
+    def _chats(self, chat_id=False):
+        model = 'chat2work.sidekick.chat' if self._spec()['chat'] == 'c2w' else 'contact.centre.ai.chat'
+        return self.env[model].search(self._chat_domain(chat_id), limit=1 if chat_id else CHAT_LIMIT)
+
+    def _keep_chat(self, chat_id):
+        """Remember that this new chat was with a copy."""
+        if self.base_key and chat_id:
+            self.env['piodoo.ai.agent.chat'].sudo().create({
+                'agent_id': self.id, 'kind': self._spec()['chat'], 'chat_id': int(chat_id)})
+
+    def _as_me(self, records):
+        """`records`, set to answer as this agent when it is a copy."""
+        return records.with_context(piodoo_ai_copy=self.id) if self.base_key else records
 
     def _cc_chat_out(self, chat):
         messages = [{
@@ -360,24 +416,27 @@ class PiodooAiAgent(models.Model):
         """The person's own chats with the agent, newest first."""
         agent = self._chat_agent(agent_id)
         term = (search or '').strip()
+        chats = agent._chats()
         if agent._spec()['chat'] == 'c2w':
-            rows = self.env['chat2work.workspace'].ws_sidekick_chats('all', term, 0, CHAT_LIMIT)
-            return [{'id': row['id'], 'name': row['name'], 'preview': row['preview'], 'at': row['at']}
+            rows = [self.env['chat2work.workspace']._sidekick_chat_row(chat) for chat in chats]
+            rows = [{'id': row['id'], 'name': row['name'], 'preview': row['preview'], 'at': row['at']}
                     for row in rows]
-        chats = self._cc_own()
+        else:
+            rows = [{'id': chat.id, 'name': chat.name, 'preview': '',
+                     'at': fields.Datetime.to_string(chat.write_date)} for chat in chats]
         if term:
-            chats = chats.filtered(lambda c: term.lower() in (c.name or '').lower())
-        return [{'id': chat.id, 'name': chat.name, 'preview': '',
-                 'at': fields.Datetime.to_string(chat.write_date)} for chat in chats]
+            rows = [row for row in rows if term.lower() in (row['name'] or '').lower()]
+        return rows
 
     @api.model
     def ui_chat(self, agent_id, chat_id):
         agent = self._chat_agent(agent_id)
+        chat = agent._chats(chat_id or 0)
+        if not chat:
+            return False
         if agent._spec()['chat'] == 'c2w':
-            chat = self.env['chat2work.workspace'].ws_sidekick_chat(int(chat_id or 0))
-            return self._c2w_chat_out(chat) if chat else False
-        chat = self._cc_own(chat_id)
-        return self._cc_chat_out(chat) if chat else False
+            return self._c2w_chat_out(self.env['chat2work.workspace'].ws_sidekick_chat(chat.id))
+        return self._cc_chat_out(chat)
 
     @api.model
     def ui_ask(self, agent_id, chat_id, text):
@@ -387,16 +446,20 @@ class PiodooAiAgent(models.Model):
         text = (text or '').strip()[:QUESTION_CHARS]
         if not text:
             return {'error': _("Type a message.")}
+        chat = agent._chats(chat_id) if chat_id else None
+        if chat_id and not chat:
+            return {'error': _("That chat no longer exists.")}
         if agent._spec()['chat'] == 'c2w':
-            chat = self.env['chat2work.workspace'].ws_sidekick_ask(int(chat_id or 0) or False, text)
-            return chat if chat.get('error') else self._c2w_chat_out(chat)
-        if chat_id:
-            chat = self._cc_own(chat_id)
+            out = agent._as_me(self.env['chat2work.workspace']).ws_sidekick_ask(chat.id if chat else False, text)
+            if out.get('error'):
+                return out
             if not chat:
-                return {'error': _("That chat no longer exists.")}
-        else:
+                agent._keep_chat(out['id'])
+            return self._c2w_chat_out(out)
+        if not chat:
             chat = self.env['contact.centre.ai.chat'].create({'name': text[:TITLE_CHARS].strip()})
-        chat.send_message(text)
+            agent._keep_chat(chat.id)
+        agent._as_me(chat).send_message(text)
         return self._cc_chat_out(chat)
 
 
@@ -409,3 +472,14 @@ class PiodooAiAgentVersion(models.Model):
     instructions = fields.Text(required=True)
     as_built = fields.Boolean(help='This save put the agent back to its built-in wording.')
     user_id = fields.Many2one('res.users', default=lambda self: self.env.user, readonly=True)
+
+
+class PiodooAiAgentChat(models.Model):
+    """Which chats were with a copy. The chats themselves stay in the
+    assistant's own add-on; this only tells them apart."""
+    _name = 'piodoo.ai.agent.chat'
+    _description = 'Chat With an Agent Made on the Screen'
+
+    agent_id = fields.Many2one('piodoo.ai.agent', required=True, ondelete='cascade', index=True)
+    kind = fields.Char(required=True, index=True)
+    chat_id = fields.Integer(required=True, index=True)

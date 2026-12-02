@@ -115,12 +115,13 @@ class PiodooAiAgentTabs(models.Model):
 
     def _tabs(self):
         self.ensure_one()
-        return TABS.get(self.key) or {'skills': [], 'asks_first': False, 'library': False,
-                                      'crons': [], 'places': [], 'who': ''}
-
-    @api.model
-    def _by_key(self, key):
-        return self.sudo().search([('key', '=', key)], limit=1)
+        tabs = TABS.get(self.base_key or self.key) or {'skills': [], 'asks_first': False, 'library': False,
+                                                       'crons': [], 'places': [], 'who': ''}
+        if self.base_key:
+            # A copy is met on this screen only, by administrators.
+            tabs = dict(tabs, crons=[], places=[_("The chat on this screen")],
+                        who=_("Administrators who are also: %s", tabs['who']))
+        return tabs
 
     # ── Skills ───────────────────────────────────────────────────────────────
 
@@ -253,8 +254,12 @@ class PiodooAiAgentTabs(models.Model):
 
     @api.model
     def _cost_of(self, events):
-        """What the billing rows of one call cost, in the company currency."""
+        """What the billing rows of one call cost, in the company currency.
+        A call made by a copy is filed under the copy as well."""
         try:
+            copy = self._copy_in_context()
+            if copy and events:
+                events.sudo().write({'feature': copy._usage_tag()[1]})
             return sum(events.sudo().mapped('price_local')) if events else 0.0
         except Exception:  # noqa: BLE001
             return 0.0
@@ -264,7 +269,7 @@ class PiodooAiAgentTabs(models.Model):
         Event = self.env.get('comm.billing.event')
         if Event is None or not self._spec():
             return None
-        source, feature = self._spec()['usage']
+        source, feature = self._usage_tag()
         start = fields.Datetime.now().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         groups = Event.sudo()._read_group(
             [('source', '=', source), ('feature', '=', feature), ('event_date', '>=', start)],
