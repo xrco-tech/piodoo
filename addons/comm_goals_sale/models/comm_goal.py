@@ -62,6 +62,9 @@ class CommGoalMeasure(models.Model):
     def _count_sales_orders(self, start, end):
         return len(self.env['sale.order.line']._read_group(self._sales_domain(start, end), ['order_id'])), []
 
+    def _per_unit(self):
+        return self.kind != 'sales_value' and super()._per_unit()
+
     def _fmt_value(self, value):
         if self.kind == 'sales_value':
             return formatLang(self.env, value, currency_obj=self.env.company.currency_id)

@@ -10,5 +10,5 @@ class ContactCentreWorkspace(models.AbstractModel):
         """A campaign in the workspace also carries the goals it works towards."""
         row = super().ws_campaign(campaign_id)
         campaign = self.env['contact.centre.campaign'].browse(row['id'])
-        row['goals'] = [goal._goal_data() for goal in campaign.goal_ids.sorted('date_end')]
+        row['goals'] = [goal._goal_data(campaign) for goal in campaign.goal_ids.sorted('date_end')]
         return row

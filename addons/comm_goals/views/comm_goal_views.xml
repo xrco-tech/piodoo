@@ -22,6 +22,10 @@
         <field name="model">comm.goal</field>
         <field name="arch" type="xml">
             <form string="Goal">
+                <header>
+                    <button name="action_report" type="object" string="Download report" class="btn-primary"
+                            invisible="not id"/>
+                </header>
                 <sheet>
                     <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
                     <field name="active" invisible="1"/>
