@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'AI Agents',
-    'version': '18.0.1.4.0',
+    'version': '18.0.1.5.0',
     'category': 'Productivity',
     'summary': 'Every assistant in piodoo in one place: what it is told and what it costs',
     'description': """
@@ -39,6 +39,7 @@ add-on is installed are shown. Tools, checks and limits stay in code.
     'assets': {
         'web.assets_backend': [
             'piodoo_ai/static/src/app/agents.scss',
+            'piodoo_ai/static/src/app/markdown.js',
             'piodoo_ai/static/src/app/agents.js',
             'piodoo_ai/static/src/app/agents.xml',
         ],

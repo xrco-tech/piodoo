@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, onMounted, onPatched, onWillStart, useRef, useState } from "@odoo/owl";
+import { Component, markup, onMounted, onPatched, onWillStart, useRef, useState } from "@odoo/owl";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { Dialog } from "@web/core/dialog/dialog";
 import { Dropdown } from "@web/core/dropdown/dropdown";
@@ -10,6 +10,7 @@ import { _t } from "@web/core/l10n/translation";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
+import { markdownToHtml } from "./markdown";
 
 const MODEL = "piodoo.ai.agent";
 
@@ -551,6 +552,31 @@ export class AiAgents extends Component {
         return when(value);
     }
 
+    /** The open chat's messages, with a line wherever the day changes. */
+    get thread() {
+        const items = [];
+        let last = "";
+        for (const message of this.state.chat ? this.state.chat.messages : []) {
+            const at = message.at ? deserializeDateTime(message.at) : null;
+            const label = !at ? "" : at.hasSame(luxon.DateTime.local(), "day") ? _t("Today") : at.toFormat("d LLL yyyy");
+            if (label && label !== last) {
+                items.push({ key: "d" + message.id, day: label });
+                last = label;
+            }
+            items.push({ key: "m" + message.id, message });
+        }
+        return items;
+    }
+
+    time(value) {
+        return value ? deserializeDateTime(value).toFormat("HH:mm") : "";
+    }
+
+    /** An answer's text, with its headings, bold, lists and tables drawn. */
+    html(text) {
+        return markup(markdownToHtml(text || ""));
+    }
+
     async loadChats() {
         this.state.chats = await this.orm.call(MODEL, "ui_chats", [this.state.agent.id, this.state.chatSearch]);
     }
@@ -605,7 +631,7 @@ export class AiAgents extends Component {
     /** The last message asks for a yes or no before anything is made. */
     isAsk(message) {
         const chat = this.state.chat;
-        return chat.waiting && message.buttons.length && message === chat.messages[chat.messages.length - 1];
+        return chat.waiting && message.buttons.length && message.id === chat.messages[chat.messages.length - 1].id;
     }
 }
 
