@@ -230,7 +230,7 @@
                             <div t-if="state.error" class="o_pai_cant" role="alert" t-esc="state.error"/>
                         </div>
                         <div class="o_pai_composer">
-                            <textarea rows="2" t-att-placeholder="'Message ' + agent.name + '…'"
+                            <textarea rows="1" t-ref="box" t-att-placeholder="'Message ' + agent.name + '…'"
                                       t-att-aria-label="'Message ' + agent.name" t-model="state.draft"
                                       t-on-keydown="onDraftKey"/>
                             <button type="button" title="Send" aria-label="Send"

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'AI Agents',
-    'version': '18.0.1.5.0',
+    'version': '18.0.1.5.1',
     'category': 'Productivity',
     'summary': 'Every assistant in piodoo in one place: what it is told and what it costs',
     'description': """
