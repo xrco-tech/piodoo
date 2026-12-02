@@ -623,14 +623,28 @@
             </div>
 
             <t t-if="d.kind === 'llm'">
-                <div class="o_sfl_field">
-                    <label for="o_sfl_prompt">Instructions for the AI</label>
-                    <textarea id="o_sfl_prompt" rows="4" class="o_sfl_input" t-model="d.llm_prompt" t-on-change="saveStep"/>
+                <div t-if="(state.data.ai_agents || []).length" class="o_sfl_field">
+                    <label for="o_sfl_agent">Answered by</label>
+                    <select id="o_sfl_agent" class="o_sfl_input" t-on-change="(ev) => this.setField('llm_agent_id', ev.target.value, true)">
+                        <option value="" t-att-selected="!d.llm_agent_id">This step's own instructions</option>
+                        <option t-foreach="state.data.ai_agents" t-as="a" t-key="a.id" t-att-value="a.id"
+                                t-att-selected="a.id === d.llm_agent_id"><t t-esc="a.name"/><t t-if="a.paused"> (paused)</t></option>
+                    </select>
                 </div>
-                <label class="o_sfl_check">
-                    <input type="checkbox" t-att-checked="d.llm_use_sediba" t-on-change="(ev) => this.setField('llm_use_sediba', ev.target.checked)"/>
-                    <span>Answer from the Library</span>
-                </label>
+                <div t-if="aiAgent(d)" class="o_sfl_muted">
+                    <t t-esc="aiAgent(d).name"/> answers here. What it is told, what it reads from the Library, its model and its limits are set in AI Agents, once for every step that picks it.
+                    <t t-if="aiAgent(d).paused"> It is paused, so this step gives no AI answer until it is resumed.</t>
+                </div>
+                <t t-else="">
+                    <div class="o_sfl_field">
+                        <label for="o_sfl_prompt">Instructions for the AI</label>
+                        <textarea id="o_sfl_prompt" rows="4" class="o_sfl_input" t-model="d.llm_prompt" t-on-change="saveStep"/>
+                    </div>
+                    <label class="o_sfl_check">
+                        <input type="checkbox" t-att-checked="d.llm_use_sediba" t-on-change="(ev) => this.setField('llm_use_sediba', ev.target.checked)"/>
+                        <span>Answer from the Library</span>
+                    </label>
+                </t>
             </t>
 
             <div t-if="d.kind === 'handoff'" class="o_sfl_field">

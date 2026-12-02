@@ -26,6 +26,8 @@ PAUSED = {
                   "outcome, and does not get them later either.",
     'cv_reader': "Uploaded CVs wait and are read once it is resumed.",
     'job_sorter': "New job posts stay without an occupation until it is resumed.",
+    'flow_assistant': "Flow steps that use it take the step's fallback route, or carry on to the next step, "
+                      "without an AI answer.",
 }
 
 
@@ -51,9 +53,9 @@ class PiodooAiAgentOwn(models.Model):
 
     def _pause_note(self):
         self.ensure_one()
-        if self.base_key:
+        if self.base_key and self._spec()['chat']:
             return _("Only this copy stops. %s carries on as before.", self._base().name)
-        return PAUSED.get(self.key) or _("It does not run until it is resumed.")
+        return PAUSED.get(self.base_key or self.key) or _("It does not run until it is resumed.")
 
     def _card(self):
         card = super()._card()
@@ -83,9 +85,10 @@ class PiodooAiAgentOwn(models.Model):
         With `copy` it starts with everything set on `source`; without, as built."""
         source = self._own(source_id)
         base = source._base()
-        if not base or not base._spec()['chat']:
-            raise UserError(_("%s runs by itself on a timer, so a copy of it would never run. "
-                              "Only an agent people chat with can be copied.", source.name))
+        chat = bool(base) and bool(base._spec()['chat'])
+        if not base or not (chat or base._pickable()):
+            raise UserError(_("%s runs by itself on a timer, so a copy of it would never run. Only an agent "
+                              "people chat with, or one a flow step can pick, can be copied.", source.name))
         name = (name or '').strip()[:NAME_CHARS]
         if not name:
             raise UserError(_("Give the agent a name."))
@@ -96,9 +99,11 @@ class PiodooAiAgentOwn(models.Model):
             'name': name,
             'description': (description or '').strip()[:DESCRIPTION_CHARS] or source.description,
             'color': COLORS[made % len(COLORS)],
-            'works_in': _("AI Agents"),
+            # A copy of a chat agent is met here only. One a flow can pick works where the flows are.
+            'works_in': _("AI Agents") if chat else base.works_in,
+            'runs_note': base.runs_note,
             'fixed_note': base.fixed_note,
-            'status': 'test',
+            'status': 'test' if chat else 'live',
         }
         if copy:
             vals.update({field: source[field] for field in COPIED})
@@ -117,8 +122,6 @@ class PiodooAiAgentOwn(models.Model):
             raise UserError(_("%s is built in and cannot be deleted.", agent.name))
         Event = self.env.get('comm.billing.event')
         if Event is not None:
-            source, feature = agent._usage_tag()
-            Event.sudo().search([('source', '=', source), ('feature', '=', feature)]).write(
-                {'feature': agent._spec()['usage'][1]})
+            Event.sudo().search(agent._usage_where()).write({'feature': agent._spec()['usage'][1]})
         agent.sudo().unlink()
         return True
