@@ -1,6 +1,6 @@
 /** @odoo-module **/
 
-import { Component, markup, onMounted, onPatched, onWillStart, useRef, useState } from "@odoo/owl";
+import { Component, markup, onMounted, onPatched, onWillStart, useEffect, useRef, useState } from "@odoo/owl";
 import { ConfirmationDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { Dialog } from "@web/core/dialog/dialog";
 import { Dropdown } from "@web/core/dropdown/dropdown";
@@ -152,6 +152,7 @@ export class AiAgents extends Component {
         this.dialog = useService("dialog");
         this.notification = useService("notification");
         this.threadRef = useRef("thread");
+        this.boxRef = useRef("box");
         this.state = useState({
             view: "home",
             agents: [],
@@ -184,6 +185,17 @@ export class AiAgents extends Component {
         };
         onMounted(toEnd);
         onPatched(toEnd);
+        // The message box starts at one line and grows with its text, up to its CSS max-height.
+        useEffect(
+            () => {
+                const el = this.boxRef.el;
+                if (el) {
+                    el.style.height = "auto";
+                    el.style.height = el.scrollHeight + "px";
+                }
+            },
+            () => [this.state.draft, this.boxRef.el]
+        );
     }
 
     // ── Home ────────────────────────────────────────────────────────────────
