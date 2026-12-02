@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_comm_goal_list" model="ir.ui.view">
+        <field name="name">comm.goal.list</field>
+        <field name="model">comm.goal</field>
+        <field name="arch" type="xml">
+            <list string="Goals" decoration-muted="state == 'finished'">
+                <field name="name"/>
+                <field name="date_start"/>
+                <field name="date_end"/>
+                <field name="state" widget="badge"
+                       decoration-success="state == 'running'" decoration-info="state == 'upcoming'"
+                       decoration-muted="state == 'finished'"/>
+                <field name="campaign_ids" widget="many2many_tags"/>
+                <field name="user_id" optional="hide"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_comm_goal_form" model="ir.ui.view">
+        <field name="name">comm.goal.form</field>
+        <field name="model">comm.goal</field>
+        <field name="arch" type="xml">
+            <form string="Goal">
+                <sheet>
+                    <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
+                    <field name="active" invisible="1"/>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="e.g. Grow the candidate base: December"/></h1>
+                    </div>
+                    <group>
+                        <group string="Period">
+                            <field name="date_start"/>
+                            <field name="date_end"/>
+                            <field name="state" widget="badge"
+                                   decoration-success="state == 'running'" decoration-info="state == 'upcoming'"
+                                   decoration-muted="state == 'finished'"/>
+                            <field name="pace" string="Time used" widget="progressbar" invisible="state != 'running'"/>
+                        </group>
+                        <group string="Campaigns">
+                            <field name="campaign_ids" widget="many2many_tags" nolabel="1" colspan="2"
+                                   placeholder="The campaigns working towards this goal"/>
+                            <field name="user_id"/>
+                        </group>
+                    </group>
+                    <notebook>
+                        <page string="What is counted" name="measures">
+                            <field name="measure_ids">
+                                <list editable="bottom">
+                                    <field name="sequence" widget="handle"/>
+                                    <field name="kind"/>
+                                    <field name="name"/>
+                                    <field name="target"/>
+                                    <field name="value_label"/>
+                                    <field name="percent" widget="progressbar"/>
+                                    <field name="standing" widget="badge"
+                                           decoration-success="standing in ('ahead', 'met')"
+                                           decoration-warning="standing in ('behind', 'short')"
+                                           decoration-info="standing == 'slightly'"
+                                           decoration-muted="standing in ('none', 'upcoming')"/>
+                                    <field name="breakdown_label" optional="show"/>
+                                    <field name="hint" optional="hide"/>
+                                </list>
+                            </field>
+                            <div class="text-muted">
+                                Each line counts everyone in the goal's period, not only the people a campaign reached.
+                                The numbers come straight from the database and stop moving after the last day.
+                                A line is on pace when its share of the target matches the time used.
+                            </div>
+                        </page>
+                        <page string="Notes" name="notes">
+                            <field name="description" placeholder="Why this goal, and anything the team should know."/>
+                        </page>
+                    </notebook>
+                </sheet>
+                <chatter/>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_comm_goal_search" model="ir.ui.view">
+        <field name="name">comm.goal.search</field>
+        <field name="model">comm.goal</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="campaign_ids"/>
+                <filter name="archived" string="Archived" domain="[('active', '=', False)]"/>
+            </search>
+        </field>
+    </record>
+
+    <record id="action_comm_goal" model="ir.actions.act_window">
+        <field name="name">Goals</field>
+        <field name="res_model">comm.goal</field>
+        <field name="view_mode">list,form</field>
+        <field name="help" type="html">
+            <p class="o_view_nocontent_smiling_face">Set your first goal</p>
+            <p>A goal says what one or more campaigns should achieve, and by when.</p>
+        </field>
+    </record>
+
+    <menuitem id="menu_contact_centre_goals"
+              name="Goals"
+              parent="contact_centre.menu_contact_centre_main"
+              action="action_comm_goal"
+              groups="contact_centre.group_contact_centre_agent"
+              sequence="8"/>
+
+    <!-- The campaign form: its goals, and a button to open them. -->
+    <record id="view_contact_centre_campaign_form_goals" model="ir.ui.view">
+        <field name="name">contact.centre.campaign.form.goals</field>
+        <field name="model">contact.centre.campaign</field>
+        <field name="inherit_id" ref="contact_centre.view_contact_centre_campaign_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[@name='button_box']" position="inside">
+                <button class="oe_stat_button" type="object" name="action_view_goals" icon="fa-bullseye">
+                    <field name="goal_count" widget="statinfo" string="Goals"/>
+                </button>
+            </xpath>
+            <field name="template_id" position="before">
+                <field name="goal_ids" widget="many2many_tags"/>
+            </field>
+        </field>
+    </record>
+</odoo>

@@ -1,0 +1,40 @@
+# -*- coding: utf-8 -*-
+{
+    'name': 'Goals',
+    'version': '18.0.1.0.0',
+    'category': 'Communications',
+    'summary': 'What a set of campaigns is meant to achieve: counts with targets, tracked over the goal\'s own dates',
+    'description': """
+Goals
+=====
+A goal says what one or more campaigns are meant to achieve, and by when.
+
+- A goal has its own first and last day. Counting stops at the end of the
+  last day, whatever the campaigns' own dates are.
+- What is counted is picked from a list: new candidates, candidates screened,
+  CVs built (split by how the CV was made), interviews booked, new contacts,
+  campaign messages delivered, people who replied. Each gets a target.
+- Every count is for everyone in the period, not only the people a campaign
+  reached, and comes straight from the database. No AI is used to count.
+- A goal shows how far each count is against its target and against the time
+  used so far. It appears on each of its campaigns in the Contact Centre
+  workspace and on the campaign form.
+- Once the last day has passed the results are kept as they stood.
+""",
+    'author': 'XR Co.',
+    'license': 'LGPL-3',
+    'depends': ['contact_centre_workspace'],
+    'data': [
+        'security/ir.model.access.csv',
+        'data/ir_cron.xml',
+        'views/comm_goal_views.xml',
+    ],
+    'assets': {
+        'web.assets_backend': [
+            'comm_goals/static/src/goals.scss',
+            'comm_goals/static/src/goals.xml',
+        ],
+    },
+    'installable': True,
+    'application': False,
+}

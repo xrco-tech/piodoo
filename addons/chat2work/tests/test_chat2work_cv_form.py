@@ -184,6 +184,7 @@ class TestChat2workCvForm(TransactionCase):
         self.assertNotIn('id_number', details)
         self.assertEqual(self.bongani.cv_state, 'built')
         self.assertEqual(self.bongani.cv_attachment_id.name, 'CV - Bongani Sithole.pdf')
+        self.assertEqual(self.bongani.cv_source, 'wa_form')
         reply = self.sent[-1]['interactive']
         self.assertEqual(reply['type'], 'button')
         self.assertEqual(reply['header']['document']['link'],

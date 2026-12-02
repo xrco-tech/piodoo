@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_comm_goal_form_sale" model="ir.ui.view">
+        <field name="name">comm.goal.form.sale</field>
+        <field name="model">comm.goal</field>
+        <field name="inherit_id" ref="comm_goals.view_comm_goal_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='measure_ids']/list/field[@name='kind']" position="after">
+                <field name="product_id" optional="show"
+                       invisible="kind not in ('sales_value', 'sales_orders')"
+                       required="kind in ('sales_value', 'sales_orders')"/>
+            </xpath>
+        </field>
+    </record>
+</odoo>

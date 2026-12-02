@@ -66,6 +66,13 @@ class Chat2workCandidateCv(models.Model):
     cv_link_error = fields.Char('CV Link Error', copy=False, readonly=True, tracking=True)
     cv_state = fields.Selection(CV_STATES, 'CV', default='none', copy=False, readonly=True, tracking=True)
     cv_submitted_at = fields.Datetime('CV Submitted', copy=False, readonly=True)
+    cv_source = fields.Selection([
+        ('wa_form', 'Form in WhatsApp'),
+        ('page_form', 'Form on the CV page'),
+        ('wa_file', 'Own file sent on WhatsApp'),
+        ('page_file', 'Own file uploaded on the CV page'),
+    ], 'CV Made With', copy=False, readonly=True,
+        help="How the CV on file was made. Empty for CVs saved before this was recorded.")
     cv_data = fields.Json('CV Details', copy=False, readonly=True)
     cv_build_step = fields.Integer('CV Builder Step', copy=False, readonly=True,
                                    help="The step of the CV builder they last reached (1 to 5).")
@@ -236,10 +243,13 @@ class Chat2workCandidateCv(models.Model):
             'res_model': self._name,
             'res_id': self.id,
         })
+        source = self.env.context.get('c2w_cv_source')
         self.sudo().write({
             'cv_attachment_id': attachment.id,
             'cv_state': state,
             'cv_submitted_at': fields.Datetime.now(),
+            'cv_source': 'wa_form' if source == 'wa_form' else 'wa_file' if source == 'whatsapp'
+                         else 'page_form' if state == 'built' else 'page_file',
         })
         self._c2w_touch()
         # Replacing a CV doesn't change cv_state, so tracking alone would miss it.

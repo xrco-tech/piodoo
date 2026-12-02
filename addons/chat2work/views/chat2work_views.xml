@@ -177,6 +177,7 @@
                         </group>
                         <group string="CV">
                             <field name="cv_state"/>
+                            <field name="cv_source" invisible="not cv_source"/>
                             <field name="cv_text_state" invisible="cv_text_state == 'none'"/>
                             <field name="cv_build_step" invisible="cv_state != 'started'"/>
                             <field name="cv_rebuild_state" invisible="cv_rebuild_state == 'none'"/>
