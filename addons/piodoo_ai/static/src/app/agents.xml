@@ -54,6 +54,7 @@
                         </t>
                     </Dropdown>
                 </t>
+                <button t-if="state.bases.length" class="btn btn-primary" t-on-click="() => this.newAgent()">New agent</button>
             </div>
 
             <div t-if="!state.agents.length" class="o_pai_box o_pai_empty">
@@ -92,6 +93,7 @@
                         <span t-else="">Runs and cost show once Ops Costs is installed</span>
                     </div>
                     <div class="o_pai_card_btns">
+                        <button t-if="agent.chat" class="btn btn-light btn-sm" t-on-click="() => this.duplicate(agent)">Duplicate</button>
                         <button class="btn btn-light btn-sm" t-on-click="() => this.open(agent)">
                             <t t-if="agent.chat">Chat</t><t t-else="">Open</t>
                         </button>
@@ -109,6 +111,9 @@
                 <a href="#" t-on-click.prevent="() => this.goHome()">AI Agents</a>
                 <span class="o_pai_muted">/</span>
                 <b t-esc="agent.name"/>
+                <span class="o_pai_grow"/>
+                <button t-if="agent.chat" class="btn btn-light btn-sm" t-on-click="() => this.duplicate(agent)">Duplicate</button>
+                <button t-if="agent.own" class="btn btn-light btn-sm" t-on-click="() => this.remove()">Delete</button>
             </div>
             <div class="o_pai_cols">
 
@@ -156,7 +161,8 @@
                             <div t-if="!state.chat and !state.pending" class="o_pai_hint">
                                 <b>New chat</b>
                                 <span t-esc="agent.description"/>
-                                <span class="o_pai_muted">This is the same agent, with the same rights you have in its own app.</span>
+                                <span t-if="agent.own" class="o_pai_muted">A copy of <t t-esc="agent.base_name"/>, for trying things out. It has the same rights you have in that agent's app, so what it makes or changes is real.</span>
+                                <span t-else="" class="o_pai_muted">This is the same agent, with the same rights you have in its own app.</span>
                             </div>
                             <t t-if="state.chat">
                                 <t t-foreach="state.chat.messages" t-as="message" t-key="message.id">
@@ -448,6 +454,40 @@
                 <button class="btn btn-primary btn-sm" t-att-disabled="!limitsDirty" t-on-click="() => this.saveLimits()">Save</button>
             </div>
         </div>
+    </t>
+
+    <!-- ── New agent, or a copy of one ─────────────────────────────────── -->
+    <t t-name="piodoo_ai.NewAgent">
+        <Dialog title="title" size="'md'">
+            <div class="o_pai_form">
+                <div class="o_pai_field">
+                    <label for="o_pai_new_name"><b>Name</b></label>
+                    <input id="o_pai_new_name" type="text" class="form-control" maxlength="60" t-model="state.name"/>
+                </div>
+                <div t-if="!props.source" class="o_pai_field">
+                    <label for="o_pai_new_base"><b>Built on</b></label>
+                    <select id="o_pai_new_base" class="form-select" t-model="state.base">
+                        <option t-foreach="props.bases" t-as="base" t-key="base.id" t-att-value="base.id" t-esc="base.name"/>
+                    </select>
+                    <div class="text-muted small">The new agent gets this agent's skills and starts with its wording as built. Skills are written in code, so an agent cannot start from nothing.</div>
+                </div>
+                <div class="o_pai_field">
+                    <label for="o_pai_new_about"><b>What it is for</b></label>
+                    <textarea id="o_pai_new_about" class="form-control" rows="2" maxlength="300" t-model="state.description"
+                              placeholder="Shown on its card. Leave empty to use the description of the agent it is built on."/>
+                </div>
+                <div class="text-muted small">
+                    <t t-if="props.source">The copy starts with the same wording, skills, knowledge, model and limits. </t>
+                    It is marked "Test only": administrators chat with it on this screen, and nothing changes for the people who use the built-in agent. It keeps its own chats and its own cost.
+                </div>
+            </div>
+            <t t-set-slot="footer">
+                <button class="btn btn-primary" t-att-disabled="!ready" t-on-click="() => this.create()">
+                    <t t-if="props.source">Duplicate</t><t t-else="">Create</t>
+                </button>
+                <button class="btn btn-light" t-on-click="props.close">Cancel</button>
+            </t>
+        </Dialog>
     </t>
 
     <!-- ── Add from the Library ────────────────────────────────────────── -->

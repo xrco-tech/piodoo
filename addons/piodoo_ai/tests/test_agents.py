@@ -24,7 +24,7 @@ class TestAgents(TransactionCase):
         for target, value in (
                 (patch.dict(mod.FEATURES, {'test_bot': spec}), None),
                 (patch.object(type(cls.Agent), '_installed_addons', lambda self: {'web'}), None),
-                (patch.object(type(cls.Agent), '_feature_module', lambda self: fake if self.key == 'test_bot' else None), None)):
+                (patch.object(type(cls.Agent), '_feature_module', lambda self: fake if (self.base_key or self.key) == 'test_bot' else None), None)):
             target.start()
             cls.addClassCleanup(target.stop)
 
@@ -130,7 +130,7 @@ class TestAgentTabs(TransactionCase):
                 patch.dict(mod.FEATURES, {'test_bot': spec}),
                 patch.dict(tabs.TABS, {'test_bot': extra}),
                 patch.object(type(cls.Agent), '_installed_addons', lambda self: {'web'}),
-                patch.object(type(cls.Agent), '_feature_module', lambda self: fake if self.key == 'test_bot' else None),
+                patch.object(type(cls.Agent), '_feature_module', lambda self: fake if (self.base_key or self.key) == 'test_bot' else None),
                 patch.object(type(cls.Agent), '_chat_blocked', lambda self: False)):
             target.start()
             cls.addClassCleanup(target.stop)

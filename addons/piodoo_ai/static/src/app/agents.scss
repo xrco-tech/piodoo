@@ -455,6 +455,7 @@
 }
 
 // ── History dialog (outside .o_pai, so it uses Odoo's own colours) ─────────
+.o_pai_form { display: flex; flex-direction: column; gap: 14px; }
 .o_pai_history { display: flex; flex-direction: column; }
 .o_pai_version { padding: 8px 0; border-bottom: 1px solid var(--bs-border-color); }
 .o_pai_version_head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

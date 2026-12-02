@@ -88,6 +88,50 @@ class LibraryDialog extends Component {
     }
 }
 
+/** Name a new agent: built on one of the chat agents, or a copy of `source`. */
+class NewAgentDialog extends Component {
+    static template = "piodoo_ai.NewAgent";
+    static components = { Dialog };
+    static props = { bases: Array, source: { type: Object, optional: true }, create: Function, close: Function };
+
+    setup() {
+        const source = this.props.source;
+        this.state = useState({
+            name: source ? _t("%s (copy)", source.name) : "",
+            description: source ? source.description : "",
+            base: this.props.bases.length ? this.props.bases[0].id : false,
+            busy: false,
+        });
+    }
+
+    get title() {
+        return this.props.source ? _t("Duplicate %s", this.props.source.name) : _t("New agent");
+    }
+
+    get ready() {
+        return Boolean(this.state.name.trim()) && (this.props.source || this.state.base) && !this.state.busy;
+    }
+
+    async create() {
+        if (!this.ready) {
+            return;
+        }
+        this.state.busy = true;
+        try {
+            const source = this.props.source;
+            await this.props.create(
+                source ? source.id : Number(this.state.base),
+                this.state.name,
+                this.state.description,
+                Boolean(source)
+            );
+            this.props.close();
+        } finally {
+            this.state.busy = false;
+        }
+    }
+}
+
 export class AiAgents extends Component {
     static template = "piodoo_ai.App";
     static components = { Dropdown, DropdownItem };
@@ -102,6 +146,7 @@ export class AiAgents extends Component {
             view: "home",
             agents: [],
             works: [],
+            bases: [],
             search: "",
             work: "",
             // One agent
@@ -137,6 +182,7 @@ export class AiAgents extends Component {
         const home = await this.orm.call(MODEL, "ui_home", []);
         this.state.agents = home.agents;
         this.state.works = home.works;
+        this.state.bases = home.bases;
     }
 
     get shown() {
@@ -170,7 +216,8 @@ export class AiAgents extends Component {
     }
 
     meta(agent) {
-        const parts = [agent.model || _t("Model not set")];
+        const parts = agent.own ? [_t("Built on %s", agent.base_name)] : [];
+        parts.push(agent.model || _t("Model not set"));
         parts.push(agent.changed ? _t("wording changed %s", when(agent.changed_at)) : _t("as built"));
         return parts.join(" · ");
     }
@@ -192,10 +239,57 @@ export class AiAgents extends Component {
         await this.loadHome();
     }
 
+    // ── New agent, Duplicate, Delete ────────────────────────────────────────
+
+    /** Ask for a name, make the agent, then open it. `source` is the agent to copy, if any. */
+    newAgent(source) {
+        this.dialog.add(NewAgentDialog, {
+            bases: this.state.bases,
+            source: source || undefined,
+            create: async (sourceId, name, description, copy) => {
+                const full = await this.orm.call(MODEL, "ui_new", [sourceId, name, description, copy]);
+                await this.show(full);
+            },
+        });
+    }
+
+    async duplicate(agent) {
+        if (this.state.view === "agent") {
+            if (!(await this.leaveText()) || (this.limitsDirty && !(await this.leaveLimits()))) {
+                return;
+            }
+        }
+        this.newAgent(agent);
+    }
+
+    remove() {
+        const agent = this.state.agent;
+        this.dialog.add(ConfirmationDialog, {
+            title: _t("Delete %s?", agent.name),
+            body: _t(
+                "The agent, its wording and its settings are removed and cannot be brought back. Its chats stay, in the list of %s, and what it cost is counted with %s from then on.",
+                agent.base_name,
+                agent.base_name
+            ),
+            confirmLabel: _t("Delete"),
+            cancelLabel: _t("Cancel"),
+            confirm: async () => {
+                await this.orm.call(MODEL, "ui_delete", [agent.id]);
+                this.state.view = "home";
+                this.state.agent = null;
+                await this.loadHome();
+            },
+            cancel: () => {},
+        });
+    }
+
     // ── One agent ───────────────────────────────────────────────────────────
 
     async open(agent) {
-        const full = await this.orm.call(MODEL, "ui_agent", [agent.id]);
+        await this.show(await this.orm.call(MODEL, "ui_agent", [agent.id]));
+    }
+
+    async show(full) {
         Object.assign(this.state, {
             agent: full,
             tab: "instructions",
