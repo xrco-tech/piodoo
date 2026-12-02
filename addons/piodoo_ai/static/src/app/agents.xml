@@ -124,28 +124,35 @@
             <div class="o_pai_cols">
 
                 <div t-if="agent.chat and !agent.chat_blocked" class="o_pai_box o_pai_left">
-                    <input type="search" class="form-control" placeholder="Search chats…" aria-label="Search chats"
-                           t-model="state.chatSearch" t-on-input="() => this.loadChats()"/>
-                    <div class="o_pai_muted o_pai_small">Your own chats with this agent</div>
+                    <div class="o_pai_lhead">
+                        <button class="o_pai_new" type="button" t-on-click="() => this.newChat()">+ New chat</button>
+                        <label class="o_pai_find">
+                            <i class="fa fa-search" aria-hidden="true"/>
+                            <input type="text" placeholder="Search chats" aria-label="Search chats"
+                                   t-model="state.chatSearch" t-on-input="() => this.loadChats()"/>
+                        </label>
+                        <button class="o_pai_ib" type="button" title="Refresh" aria-label="Refresh"
+                                t-on-click="() => this.loadChats()"><i class="fa fa-refresh" aria-hidden="true"/></button>
+                    </div>
                     <div class="o_pai_chats">
-                        <button t-foreach="state.chats" t-as="row" t-key="row.id" class="o_pai_chat_row"
+                        <button t-foreach="state.chats" t-as="row" t-key="row.id" type="button" class="o_pai_chat_row"
                                 t-att-class="{ active: state.chat and state.chat.id === row.id }"
                                 t-on-click="() => this.openChat(row)">
-                            <span class="o_pai_chat_head">
-                                <b class="o_pai_grow o_pai_min o_pai_cut" t-esc="row.name"/>
-                                <span class="o_pai_muted o_pai_small" t-esc="when(row.at)"/>
+                            <t t-call="piodoo_ai.Avatar"/>
+                            <span class="o_pai_rt">
+                                <b><em t-esc="row.name"/><time t-esc="when(row.at)"/></b>
+                                <p t-if="row.preview"><em t-esc="row.preview"/></p>
                             </span>
-                            <span t-if="row.preview" class="o_pai_muted o_pai_small o_pai_cut" t-esc="row.preview"/>
                         </button>
-                        <div t-if="!state.chats.length" class="o_pai_muted o_pai_small">
+                        <div t-if="!state.chats.length" class="o_pai_none">
                             <t t-if="state.chatSearch">No chat matches.</t>
                             <t t-else="">No chats yet.</t>
                         </div>
                     </div>
-                    <button class="btn btn-light" t-on-click="() => this.newChat()">New chat</button>
+                    <div class="o_pai_muted o_pai_lfoot">Your own chats with this agent</div>
                 </div>
 
-                <div class="o_pai_box o_pai_mid">
+                <div class="o_pai_box o_pai_mid" t-att-class="{ o_pai_talk: agent.chat and !agent.chat_blocked }">
                     <div class="o_pai_mid_head">
                         <t t-call="piodoo_ai.Avatar"/>
                         <h2 t-esc="agent.name"/>
@@ -165,63 +172,74 @@
 
                     <t t-elif="agent.chat">
                         <div class="o_pai_thread" t-ref="thread">
-                            <div t-if="!state.chat and !state.pending" class="o_pai_hint">
-                                <b>New chat</b>
-                                <span t-esc="agent.description"/>
-                                <span t-if="agent.own" class="o_pai_muted">A copy of <t t-esc="agent.base_name"/>, for trying things out. It has the same rights you have in that agent's app, so what it makes or changes is real.</span>
-                                <span t-else="" class="o_pai_muted">This is the same agent, with the same rights you have in its own app.</span>
+                            <div t-if="!state.chat and !state.pending" class="o_pai_hello">
+                                <h2><t t-call="piodoo_ai.Avatar"/><t t-esc="agent.name"/></h2>
+                                <p t-esc="agent.description"/>
+                                <p t-if="agent.own">A copy of <t t-esc="agent.base_name"/>, for trying things out. It has the same rights you have in that agent's app, so what it makes or changes is real.</p>
+                                <p t-else="">This is the same agent, with the same rights you have in its own app.</p>
                             </div>
-                            <t t-if="state.chat">
-                                <t t-foreach="state.chat.messages" t-as="message" t-key="message.id">
-                                    <div t-if="isAsk(message)" class="o_pai_ask">
-                                        <b><t t-esc="agent.name"/> wants to make a change</b>
-                                        <div class="o_pai_pre" t-esc="message.text"/>
-                                        <div class="o_pai_btns">
-                                            <button t-foreach="message.buttons" t-as="label" t-key="label_index"
-                                                    class="btn" t-att-class="label_index ? 'btn-light' : 'btn-primary'"
-                                                    t-att-disabled="state.asking" t-on-click="() => this.ask(label)" t-esc="label"/>
-                                        </div>
+                            <t t-foreach="thread" t-as="item" t-key="item.key">
+                                <div t-if="item.day" class="o_pai_day" t-esc="item.day"/>
+                                <t t-else="">
+                                    <t t-set="message" t-value="item.message"/>
+                                    <div t-if="message.role === 'me'" class="o_pai_q">
+                                        <small>You · <t t-esc="time(message.at)"/></small>
+                                        <p t-esc="message.text"/>
                                     </div>
-                                    <div t-else="" class="o_pai_msg" t-att-class="{ o_pai_mine: message.role === 'me' }">
-                                        <span class="o_pai_muted o_pai_small">
-                                            <t t-if="message.role === 'me'">You</t><t t-else="" t-esc="agent.name"/>
-                                            · <t t-esc="when(message.at)"/>
-                                        </span>
-                                        <div class="o_pai_bubble">
-                                            <div t-if="message.text" class="o_pai_pre" t-esc="message.text"/>
-                                            <ul t-if="message.lines.length" class="o_pai_lines">
-                                                <li t-foreach="message.lines" t-as="line" t-key="line_index" t-esc="line"/>
-                                            </ul>
-                                            <div t-if="message.draft" class="o_pai_draft">
-                                                <span class="o_pai_muted o_pai_small">Draft</span>
-                                                <div class="o_pai_pre" t-esc="message.draft"/>
+                                    <div t-else="" class="o_pai_a">
+                                        <t t-call="piodoo_ai.Avatar"/>
+                                        <div class="o_pai_t">
+                                            <span class="o_pai_who"><b t-esc="agent.name"/><t t-esc="time(message.at)"/></span>
+                                            <div t-if="isAsk(message)" class="o_pai_ask">
+                                                <b><t t-esc="agent.name"/> wants to make a change</b>
+                                                <div class="o_pai_md" t-out="html(message.text)"/>
+                                                <div class="o_pai_reply">
+                                                    <button t-foreach="message.buttons" t-as="label" t-key="label_index" type="button"
+                                                            t-att-class="{ pri: !label_index }"
+                                                            t-att-disabled="state.asking" t-on-click="() => this.ask(label)" t-esc="label"/>
+                                                </div>
                                             </div>
-                                        </div>
-                                        <span t-if="message.note" class="o_pai_muted o_pai_small" t-esc="message.note"/>
-                                        <div t-if="message.buttons.length" class="o_pai_btns">
-                                            <button t-foreach="message.buttons" t-as="label" t-key="label_index"
-                                                    class="btn btn-light btn-sm" t-att-disabled="state.asking"
-                                                    t-on-click="() => this.ask(label)" t-esc="label"/>
+                                            <t t-else="">
+                                                <div t-if="message.text" class="o_pai_md" t-out="html(message.text)"/>
+                                                <ul t-if="message.lines.length" class="o_pai_lines">
+                                                    <li t-foreach="message.lines" t-as="line" t-key="line_index" t-esc="line"/>
+                                                </ul>
+                                                <div t-if="message.draft" class="o_pai_draft">
+                                                    <span class="o_pai_muted o_pai_small">Draft</span>
+                                                    <div class="o_pai_pre" t-esc="message.draft"/>
+                                                </div>
+                                                <span t-if="message.note" class="o_pai_src" t-esc="message.note"/>
+                                                <div t-if="message.buttons.length" class="o_pai_reply">
+                                                    <button t-foreach="message.buttons" t-as="label" t-key="label_index" type="button"
+                                                            t-att-disabled="state.asking" t-on-click="() => this.ask(label)" t-esc="label"/>
+                                                </div>
+                                            </t>
                                         </div>
                                     </div>
                                 </t>
                             </t>
-                            <div t-if="state.pending" class="o_pai_msg o_pai_mine">
-                                <span class="o_pai_muted o_pai_small">You</span>
-                                <div class="o_pai_bubble"><div class="o_pai_pre" t-esc="state.pending"/></div>
+                            <t t-if="state.pending">
+                                <div class="o_pai_q">
+                                    <small>You</small>
+                                    <p t-esc="state.pending"/>
+                                </div>
+                            </t>
+                            <div t-if="state.asking" class="o_pai_think" role="status">
+                                <t t-esc="agent.name"/> is working<i/><i/><i/>
                             </div>
-                            <div t-if="state.asking" class="o_pai_muted" role="status">
-                                <i class="fa fa-circle-o-notch fa-spin me-1" aria-hidden="true"/><t t-esc="agent.name"/> is working…
-                            </div>
+                            <div t-if="state.error" class="o_pai_cant" role="alert" t-esc="state.error"/>
                         </div>
-                        <div t-if="state.error" class="o_pai_error" role="alert" t-esc="state.error"/>
                         <div class="o_pai_composer">
-                            <textarea class="form-control" rows="2" t-att-placeholder="'Message ' + agent.name + '…'"
+                            <textarea rows="2" t-att-placeholder="'Message ' + agent.name + '…'"
                                       t-att-aria-label="'Message ' + agent.name" t-model="state.draft"
                                       t-on-keydown="onDraftKey"/>
-                            <button class="btn btn-primary" t-att-disabled="state.asking or !state.draft.trim()"
-                                    t-on-click="() => this.ask(state.draft)">Send</button>
+                            <button type="button" title="Send" aria-label="Send"
+                                    t-att-disabled="state.asking or !state.draft.trim()"
+                                    t-on-click="() => this.ask(state.draft)">
+                                <i t-attf-class="fa {{ state.asking ? 'fa-circle-o-notch fa-spin' : 'fa-paper-plane' }}" aria-hidden="true"/>
+                            </button>
                         </div>
+                        <p class="o_pai_note">An agent can be wrong. Enter sends, Shift and Enter starts a new line.</p>
                     </t>
 
                     <t t-else="">
