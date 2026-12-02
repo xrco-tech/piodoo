@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <!-- The goals a campaign works towards, under its numbers in the workspace. -->
+    <t t-name="comm_goals.Campaigns" t-inherit="contact_centre_workspace.Campaigns" t-inherit-mode="extension">
+        <xpath expr="//div[@class='o_ccw_calldetail']/div[@class='o_ccw_stats']" position="after">
+            <div t-if="campaign.goals and (campaign.goals.length or campaign.can_manage)" class="o_ccw_card o_ccw_csec o_cg">
+                <div t-if="!campaign.goals.length" class="o_ccw_shead">
+                    <h5>Goals</h5>
+                    <span class="o_ccw_muted">This campaign has no goal yet</span>
+                </div>
+                <div t-foreach="campaign.goals" t-as="goal" t-key="goal.id" class="o_cg_goal">
+                    <div class="o_ccw_shead">
+                        <h5>
+                            <a href="#" t-on-click.prevent="() => this.action.doAction({ type: 'ir.actions.act_window', res_model: 'comm.goal', res_id: goal.id, views: [[false, 'form']] })"
+                               t-esc="goal.name"/>
+                        </h5>
+                        <span class="o_ccw_muted"><t t-esc="goal.period"/><t t-if="goal.shared">. <t t-esc="goal.shared"/></t></span>
+                    </div>
+                    <div t-if="goal.pace !== false" class="o_cg_key o_ccw_muted">
+                        <u/> The line shows where each count should be today (<t t-esc="goal.pace"/>% of the time used)
+                    </div>
+                    <div t-foreach="goal.measures" t-as="measure" t-key="measure.id" class="o_cg_row">
+                        <div class="o_cg_name">
+                            <b t-esc="measure.name"/>
+                            <span class="o_ccw_muted" t-esc="measure.hint"/>
+                        </div>
+                        <div class="o_cg_track" role="progressbar" aria-valuemin="0" aria-valuemax="100"
+                             t-att-aria-valuenow="measure.percent" t-att-aria-label="measure.name">
+                            <i t-att-style="'width:' + measure.percent + '%'"/>
+                            <u t-if="goal.pace !== false and measure.target" t-att-style="'left:' + goal.pace + '%'"/>
+                        </div>
+                        <div class="o_cg_num">
+                            <b t-esc="measure.value"/><t t-if="measure.target"> of <t t-esc="measure.target"/></t>
+                        </div>
+                        <span class="o_cg_tag" t-att-class="measure.tone" t-esc="measure.standing_label"/>
+                        <div t-if="measure.breakdown.length" class="o_cg_split">
+                            <span t-foreach="measure.breakdown" t-as="part" t-key="part.label"><b t-esc="part.count"/> <t t-esc="part.label"/></span>
+                        </div>
+                    </div>
+                    <span t-if="!goal.measures.length" class="o_ccw_muted">Nothing is counted yet. Open the goal to choose what to count.</span>
+                </div>
+                <span class="o_ccw_muted">Counts everyone in the goal's period, straight from the database, and stops on its last day.</span>
+                <button t-if="campaign.can_manage" type="button" class="o_ccw_link"
+                        t-on-click="() => this.action.doAction({ type: 'ir.actions.act_window', res_model: 'comm.goal', views: [[false, 'form']], context: { default_campaign_ids: [campaign.id] } })">
+                    Add a goal
+                </button>
+            </div>
+        </xpath>
+    </t>
+
+</templates>
