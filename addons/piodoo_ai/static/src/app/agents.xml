@@ -74,7 +74,8 @@
                             <a href="#" class="o_pai_name" t-on-click.prevent="() => this.open(agent)" t-esc="agent.name"/>
                             <div class="o_pai_muted o_pai_small" t-esc="meta(agent)"/>
                         </div>
-                        <span t-if="agent.stopped" class="o_pai_tag o_pai_tag_test">Limit reached</span>
+                        <span t-if="agent.paused" class="o_pai_tag o_pai_tag_paused">Paused</span>
+                        <span t-elif="agent.stopped" class="o_pai_tag o_pai_tag_test">Limit reached</span>
                         <span t-else="" class="o_pai_tag" t-att-class="'o_pai_tag_' + agent.status" t-esc="statusLabel(agent)"/>
                     </div>
                     <div class="o_pai_chips">
@@ -114,6 +115,11 @@
                 <span class="o_pai_grow"/>
                 <button t-if="agent.chat" class="btn btn-light btn-sm" t-on-click="() => this.duplicate(agent)">Duplicate</button>
                 <button t-if="agent.own" class="btn btn-light btn-sm" t-on-click="() => this.remove()">Delete</button>
+                <button t-if="agent.paused" class="btn btn-primary btn-sm" t-on-click="() => this.resume()">Resume</button>
+                <button t-else="" class="btn btn-light btn-sm" t-on-click="() => this.pause()">Pause</button>
+            </div>
+            <div t-if="agent.paused" class="o_pai_fixed" role="status">
+                <b t-esc="pausedLine(agent)"/> <t t-esc="agent.pause_note"/>
             </div>
             <div class="o_pai_cols">
 
@@ -143,7 +149,8 @@
                     <div class="o_pai_mid_head">
                         <t t-call="piodoo_ai.Avatar"/>
                         <h2 t-esc="agent.name"/>
-                        <span t-if="agent.stopped" class="o_pai_tag o_pai_tag_test">Limit reached</span>
+                        <span t-if="agent.paused" class="o_pai_tag o_pai_tag_paused">Paused</span>
+                        <span t-elif="agent.stopped" class="o_pai_tag o_pai_tag_test">Limit reached</span>
                         <span t-else="" class="o_pai_tag" t-att-class="'o_pai_tag_' + agent.status" t-esc="statusLabel(agent)"/>
                         <span class="o_pai_grow"/>
                         <span class="o_pai_muted o_pai_small" t-esc="agent.model"/>

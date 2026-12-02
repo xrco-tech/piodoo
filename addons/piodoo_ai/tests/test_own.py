@@ -145,6 +145,32 @@ class TestOwnAgents(TransactionCase):
         self.assertFalse(self.env['piodoo.ai.agent.chat'].search([('chat_id', '=', 41)]))
         self.assertTrue(self.agent.exists())
 
+    def test_pause_and_resume(self):
+        out = self.Agent.ui_pause(self.agent.id, True)
+        self.assertTrue(out['paused'])
+        self.assertEqual(out['paused_by'], self.env.user.name)
+        self.assertIn('Tester is paused', self.Agent._stopped('test_bot'))
+        self.assertTrue(self.Agent.ui_home()['agents'][0]['paused'])
+        # Another agent carries on.
+        self.assertEqual(self.Agent._stopped('test_timer'), '')
+        out = self.Agent.ui_pause(self.agent.id, False)
+        self.assertFalse(out['paused'])
+        self.assertFalse(out['paused_at'])
+        self.assertEqual(self.Agent._stopped('test_bot'), '')
+
+    def test_pausing_a_copy_leaves_the_original(self):
+        copy = self.Agent.ui_new(self.agent.id, "Trial", '')
+        out = self.Agent.ui_pause(copy['id'], True)
+        self.assertIn('Tester', out['pause_note'])
+        self.assertIn('Trial is paused', self._as(copy)._stopped('test_bot'))
+        self.assertEqual(self.Agent._stopped('test_bot'), '')
+        # And the other way round: the copy still answers while the original is paused.
+        self.Agent.ui_pause(copy['id'], False)
+        self.Agent.ui_pause(self.agent.id, True)
+        self.assertEqual(self._as(copy)._stopped('test_bot'), '')
+        # A copy made from a paused agent starts running.
+        self.assertFalse(self.Agent.ui_new(self.agent.id, "Second", '', True)['paused'])
+
     def test_for_admins_only(self):
         copy = self.Agent.ui_new(self.agent.id, "Trial", '')
         Agent = self.Agent.with_user(new_test_user(self.env, login='pai_own_user2', groups='base.group_user'))
@@ -152,6 +178,8 @@ class TestOwnAgents(TransactionCase):
             Agent.ui_new(self.agent.id, "Sneaky", '')
         with self.assertRaises(AccessError):
             Agent.ui_delete(copy['id'])
+        with self.assertRaises(AccessError):
+            Agent.ui_pause(self.agent.id, True)
 
 
 @tagged('post_install', '-at_install')
@@ -187,6 +215,14 @@ class TestOwnAgentChats(TransactionCase):
             self.assertFalse(theirs.get('error'), theirs)
             # Carrying on in the copy's chat is still the copy.
             self.Agent.ui_ask(copy.id, mine['id'], "And again")
+            # Paused, the agent says so and the AI service is not called.
+            calls = len(self.sent)
+            self.Agent.ui_pause(base.id, True)
+            said = self.Agent.ui_ask(base.id, theirs['id'], "Still there?")
+            text = said.get('error') or said['messages'][-1]['text']
+            self.assertIn('is paused', text)
+            self.assertEqual(len(self.sent), calls)
+            self.Agent.ui_pause(base.id, False)
         first, second, third = self.sent[0], self.sent[1], self.sent[-1]
         self.assertTrue(self._system(first).startswith("You are the trial copy."))
         self.assertNotIn(gone_tool, [tool['name'] for tool in first['tools']])

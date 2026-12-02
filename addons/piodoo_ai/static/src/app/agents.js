@@ -283,6 +283,31 @@ export class AiAgents extends Component {
         });
     }
 
+    // ── Pause ───────────────────────────────────────────────────────────────
+
+    pause() {
+        const agent = this.state.agent;
+        this.dialog.add(ConfirmationDialog, {
+            title: _t("Pause %s?", agent.name),
+            body: _t("%s It stays paused until someone resumes it here.", agent.pause_note),
+            confirmLabel: _t("Pause"),
+            cancelLabel: _t("Cancel"),
+            confirm: () => this.call("ui_pause", [true]),
+            cancel: () => {},
+        });
+    }
+
+    resume() {
+        return this.call("ui_pause", [false]);
+    }
+
+    pausedLine(agent) {
+        return _t("Paused by %(who)s, %(when)s.", {
+            who: agent.paused_by || _t("someone"),
+            when: agent.paused_at ? deserializeDateTime(agent.paused_at).toFormat("d LLL, HH:mm") : "",
+        });
+    }
+
     // ── One agent ───────────────────────────────────────────────────────────
 
     async open(agent) {
