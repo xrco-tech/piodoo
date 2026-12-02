@@ -28,6 +28,7 @@
                             .cg_track { position: absolute; left: 0; right: 0; top: 7px; height: 8px; background: #e3e7ec; }
                             .cg_fill { position: absolute; left: 0; top: 7px; height: 8px; background: #0f766e; }
                             .cg_tick { position: absolute; top: 0; height: 22px; width: 3px; margin-left: -3px; background: #1c2430; }
+                            .cg_pred { position: absolute; top: 5px; width: 12px; height: 12px; margin-left: -6px; border: 2px solid #1c2430; background: #fff; }
                             .cg_tag { display: inline-block; white-space: nowrap; padding: 2px 8px; font-size: 11px; font-weight: 600; background: #eef1f4; color: #36404d; }
                             .cg_tag.ok { background: #dcf3e6; color: #0b5132; }
                             .cg_tag.warn { background: #fdeed8; color: #7a4100; }
@@ -46,12 +47,14 @@
                         <table class="cg_t" style="margin-top: 18px;">
                             <thead>
                                 <tr>
-                                    <th style="width: 30%;">What is counted</th>
-                                    <th style="width: 28%;">
+                                    <th style="width: 28%;">What is counted</th>
+                                    <th style="width: 26%;">
                                         <span style="display: inline-block; width: 3px; height: 11px; background: #1c2430;"/> Target
+                                        <t t-if="data['predicted']"><span style="display: inline-block; width: 6px; height: 6px; border: 2px solid #1c2430; margin-left: 10px;"/> Predicted</t>
                                         <span style="display: inline-block; width: 16px; height: 8px; background: #0f766e; margin-left: 10px;"/> <t t-out="data['result_label']"/>
                                     </th>
                                     <th class="cg_num">Target</th>
+                                    <th t-if="data['predicted']" class="cg_num">Predicted</th>
                                     <th class="cg_num" t-out="data['result_label']"/>
                                     <th>Against target</th>
                                 </tr>
@@ -69,10 +72,12 @@
                                         <div class="cg_bar">
                                             <div class="cg_track"/>
                                             <div class="cg_fill" t-attf-style="width: #{row['fill']}%;"/>
+                                            <div t-if="row['ptick'] is not False" class="cg_pred" t-attf-style="left: #{row['ptick']}%;"/>
                                             <div t-if="row['tick'] is not False" class="cg_tick" t-attf-style="left: #{row['tick']}%;"/>
                                         </div>
                                     </td>
                                     <td class="cg_num" t-out="row['target']"/>
+                                    <td t-if="data['predicted']" class="cg_num" t-out="row['predicted']"/>
                                     <td class="cg_num"><b t-out="row['value']"/></td>
                                     <td>
                                         <span t-if="row['gap']" t-attf-class="cg_tag #{row['tone']}" t-out="row['gap']"/>
@@ -80,7 +85,7 @@
                                     </td>
                                 </tr>
                                 <tr t-if="not data['rows']">
-                                    <td colspan="5" class="cg_muted">Nothing is counted on this goal yet.</td>
+                                    <td colspan="6" class="cg_muted">Nothing is counted on this goal yet.</td>
                                 </tr>
                             </tbody>
                         </table>
@@ -88,6 +93,11 @@
                             Each line counts everyone in the goal's period, not only the people a campaign reached.
                             <t t-if="data['finished']">Counting stopped at the end of the last day.</t>
                             <t t-else="">The goal has not finished, so these numbers can still move.</t>
+                        </div>
+                        <div t-if="data['predicted']" class="cg_muted" style="font-size: 11px; margin-top: 6px;">
+                            <b>How the predictions were made.</b>
+                            They were worked out from earlier periods when each line was added, and have not moved since.
+                            <t t-foreach="data['rows']" t-as="row"><t t-if="row['basis']"> <t t-out="row['name']"/>: <t t-out="row['basis']"/></t></t>
                         </div>
 
                         <div t-if="data['splits']" style="page-break-inside: avoid;">

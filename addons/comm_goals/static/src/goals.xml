@@ -34,7 +34,8 @@
                             <b t-esc="measure.value"/><t t-if="measure.target"> of <t t-esc="measure.target"/></t>
                         </div>
                         <span class="o_cg_tag" t-att-class="measure.tone" t-esc="measure.standing_label"/>
-                        <div t-if="measure.breakdown.length or measure.reached" class="o_cg_split">
+                        <div t-if="measure.breakdown.length or measure.reached or measure.prediction" class="o_cg_split">
+                            <span t-if="measure.prediction">Predicted <b t-esc="measure.prediction"/></span>
                             <span t-foreach="measure.breakdown" t-as="part" t-key="part.label"><b t-esc="part.count"/> <t t-esc="part.label"/></span>
                             <span t-if="measure.reached" t-esc="measure.reached"/>
                         </div>

@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Goals',
-    'version': '18.0.1.1.0',
+    'version': '18.0.1.2.0',
     'category': 'Communications',
     'summary': 'What a set of campaigns is meant to achieve: counts with targets, tracked over the goal\'s own dates',
     'description': """
@@ -20,6 +20,10 @@ A goal says what one or more campaigns are meant to achieve, and by when.
   used so far. It appears on each of its campaigns in the Contact Centre
   workspace and on the campaign form.
 - Once the last day has passed the results are kept as they stood.
+- Each count that does not depend on the goal's own campaigns gets a
+  prediction when it is added: the average of the same count over the three
+  periods of the same length before the goal. It is kept, and shown next to
+  the target and the result. Plain arithmetic, no AI.
 - A goal has a report to download: target against result for each count, how
   many of the people counted the campaigns had reached first (information
   only), and what the campaigns cost for people who may see billing.

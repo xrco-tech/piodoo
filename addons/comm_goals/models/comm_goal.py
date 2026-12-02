@@ -19,6 +19,8 @@ DEFAULT_TZ = 'Africa/Johannesburg'
 SCREENED_STAGES = ('screened', 'put_forward', 'placed')
 # A running measure this far under the pace is still only "slightly behind".
 SLIGHTLY = 0.85
+# A prediction is the average of this many periods before the goal.
+PREDICT_PERIODS = 3
 
 STANDINGS = [
     ('none', 'No target'),
@@ -117,6 +119,9 @@ class CommGoal(models.Model):
             # The period or the campaigns changed, so kept results no longer stand.
             self.measure_ids.filtered('frozen').write({'frozen': False})
             self._freeze_finished()
+        if 'date_start' in vals or 'date_end' in vals:
+            # The prediction looks at the periods before the first day, so it moves with the dates.
+            self.measure_ids._set_prediction()
         return res
 
     def _freeze_finished(self):
@@ -202,7 +207,7 @@ class CommGoal(models.Model):
         finished = self.state == 'finished'
         rows = []
         for m in self.measure_ids:
-            scale = max(m.value, m.target) or 1.0
+            scale = max(m.value, m.target, m.prediction) or 1.0
             gap = ''
             if m.target and finished:
                 diff = m.value - m.target
@@ -216,6 +221,9 @@ class CommGoal(models.Model):
                 'name': m.name, 'hint': m.hint, 'value': m.value_label, 'target': m.target_label or '—',
                 'fill': round(100.0 * m.value / scale, 1),
                 'tick': round(100.0 * m.target / scale, 1) if m.target else False,
+                'predicted': m.prediction_label or '—',
+                'ptick': round(100.0 * m.prediction / scale, 1) if m.prediction else False,
+                'basis': m.prediction_note or '',
                 'gap': gap, 'tone': TONES.get(m.standing, ''),
                 'standing': dict(STANDINGS).get(m.standing, ''),
                 'breakdown': m.breakdown or [],
@@ -237,6 +245,7 @@ class CommGoal(models.Model):
             'result_label': _("Result") if finished else _("So far"),
             'campaigns': self._reach_order().mapped('name'),
             'rows': rows,
+            'predicted': any(m.prediction for m in self.measure_ids),
             'splits': splits,
             'cost': self._cost(),
             'printed': self._fmt(self._today()),
@@ -260,6 +269,7 @@ class CommGoal(models.Model):
                 'hint': m.hint,
                 'value': m.value_label,
                 'target': m.target_label,
+                'prediction': m.prediction_label,
                 'percent': min(100.0, m.percent),
                 'standing': m.standing,
                 'standing_label': dict(STANDINGS).get(m.standing, ''),
@@ -281,6 +291,11 @@ class CommGoalMeasure(models.Model):
     name = fields.Char('Shown as', required=True)
     hint = fields.Char('What it counts', compute='_compute_hint')
     target = fields.Float(digits=(16, 0), help="The number you commit to reaching by the goal's last day.")
+    prediction = fields.Float(digits=(16, 0), readonly=True, copy=False,
+                              help="What the periods before the goal suggest this count will reach. "
+                                   "Worked out when the line is added, and kept to compare with the result.")
+    prediction_note = fields.Char('How it was predicted', readonly=True, copy=False)
+    prediction_label = fields.Char('Predicted', compute='_compute_value')
     value = fields.Float('So far', compute='_compute_value')
     breakdown = fields.Json(compute='_compute_value')
     value_label = fields.Char('So far', compute='_compute_value')
@@ -298,23 +313,24 @@ class CommGoalMeasure(models.Model):
     def _catalogue(self):
         """Every measure a goal can count. `models` must all be installed for
         the measure to be offered; `count` is the method that works it out.
-        `people`, when there, is the method that lists who was counted, so the
+        `predict` marks a count that can be predicted from earlier periods
+        (one that follows the goal's own campaigns cannot). `people`, when there, is the method that lists who was counted, so the
         report can say how many of them the goal's campaigns reached.
         Other add-ons add their own by extending this."""
         return [
             {'key': 'new_candidates', 'label': _("New candidates"), 'models': ['chat2work.candidate'],
              'hint': _("Candidate profiles created in the period."), 'count': '_count_new_candidates',
-             'people': '_people_candidates'},
+             'people': '_people_candidates', 'predict': True},
             {'key': 'candidates_screened', 'label': _("New candidates who were screened"), 'models': ['chat2work.candidate'],
              'hint': _("Candidates who joined in the period and have been screened."), 'count': '_count_candidates_screened',
-             'people': '_people_candidates'},
+             'people': '_people_candidates', 'predict': True},
             {'key': 'cvs_built', 'label': _("New candidates who built a CV"), 'models': ['chat2work.candidate'],
              'hint': _("Candidates who joined in the period and have a CV on file."), 'count': '_count_cvs_built',
-             'people': '_people_candidates'},
+             'people': '_people_candidates', 'predict': True},
             {'key': 'interviews_booked', 'label': _("Interviews booked"), 'models': ['chat2work.interview.booking'],
-             'hint': _("Interview bookings made in the period."), 'count': '_count_interviews_booked'},
+             'hint': _("Interview bookings made in the period."), 'count': '_count_interviews_booked', 'predict': True},
             {'key': 'new_contacts', 'label': _("New contacts"), 'models': ['contact.centre.contact'],
-             'hint': _("Contact Centre contacts created in the period."), 'count': '_count_new_contacts'},
+             'hint': _("Contact Centre contacts created in the period."), 'count': '_count_new_contacts', 'predict': True},
             {'key': 'messages_delivered', 'label': _("Campaign messages delivered"), 'models': ['contact.centre.message'],
              'hint': _("Messages from the goal's campaigns that reached the phone in the period."),
              'count': '_count_messages_delivered'},
@@ -345,6 +361,7 @@ class CommGoalMeasure(models.Model):
         entry = self._entry() if self.kind else None
         if entry:
             self.name = entry['label']
+        self.prediction, self.prediction_note = self._predict()
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -353,15 +370,56 @@ class CommGoalMeasure(models.Model):
             if not vals.get('name') and vals.get('kind'):
                 vals['name'] = labels.get(vals['kind'], vals['kind'])
         measures = super().create(vals_list)
+        measures._set_prediction()
         measures.goal_id._freeze_finished()
         return measures
 
+    @api.model
+    def _recount_fields(self):
+        """Fields that change what a line counts."""
+        return ['kind']
+
     def write(self, vals):
         res = super().write(vals)
-        if 'kind' in vals and 'frozen' not in vals:
+        if 'frozen' not in vals and any(name in vals for name in self._recount_fields()):
             self.filtered('frozen').write({'frozen': False})
+            self._set_prediction()
             self.goal_id._freeze_finished()
         return res
+
+    # ── Prediction ───────────────────────────────────────────────────
+    def _predict(self):
+        """(prediction, how it was made): the average of the same count over
+        the periods of the same length just before the goal. Periods from
+        before there was anything to count are left out. (0, why) when there
+        is nothing to go on. Plain arithmetic, no AI."""
+        self.ensure_one()
+        entry = self._entry() if self.kind else None
+        goal = self.goal_id
+        if not entry or not entry.get('predict') or not goal.date_start or not goal.date_end \
+                or goal.date_end < goal.date_start or not all(name in self.env for name in entry['models']):
+            return 0.0, ''
+        start = goal._range_utc()[0]
+        days = (goal.date_end - goal.date_start).days + 1
+        count = getattr(self.sudo(), entry['count'])
+        counts = [count(start - timedelta(days=days * i), start - timedelta(days=days * (i - 1)))[0]
+                  for i in range(PREDICT_PERIODS, 0, -1)]            # oldest first
+        while counts and not counts[0]:
+            counts.pop(0)
+        if not counts:
+            return 0.0, _("Nothing to go on: this count was zero in the %(n)s periods of %(days)s days before the goal.",
+                          n=PREDICT_PERIODS, days=days)
+        value = float(int(sum(counts) / len(counts) + 0.5))
+        listed = ', '.join(self._fmt_value(c) for c in counts)
+        if len(counts) == 1:
+            return value, _("The same count in the %(days)s days before the goal: %(list)s.", days=days, list=listed)
+        return value, _("Average of the same count in the %(n)s periods of %(days)s days before the goal: %(list)s.",
+                        n=len(counts), days=days, list=listed)
+
+    def _set_prediction(self):
+        for measure in self:
+            value, note = measure._predict()
+            measure.write({'prediction': value, 'prediction_note': note})
 
     # ── Counting ─────────────────────────────────────────────────────
     def _count(self):
@@ -486,7 +544,7 @@ class CommGoalMeasure(models.Model):
     def _fmt_value(self, value):
         return formatLang(self.env, value, digits=0)
 
-    @api.depends('kind', 'target', 'frozen', 'final_value', 'goal_id.date_start', 'goal_id.date_end', 'goal_id.campaign_ids')
+    @api.depends('kind', 'target', 'prediction', 'frozen', 'final_value', 'goal_id.date_start', 'goal_id.date_end', 'goal_id.campaign_ids')
     def _compute_value(self):
         for measure in self:
             goal = measure.goal_id
@@ -498,6 +556,7 @@ class CommGoalMeasure(models.Model):
                 measure.value, measure.breakdown = measure._count()
             measure.value_label = measure._fmt_value(measure.value)
             measure.target_label = measure._fmt_value(measure.target) if measure.target else ''
+            measure.prediction_label = measure._fmt_value(measure.prediction) if measure.prediction else ''
             measure.breakdown_label = ', '.join('%s: %s' % (part['label'], part['count']) for part in measure.breakdown or [])
             measure.percent = round(100.0 * measure.value / measure.target, 1) if measure.target else 0.0
             measure.standing = measure._standing(goal)

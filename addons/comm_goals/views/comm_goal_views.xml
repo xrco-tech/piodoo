@@ -56,6 +56,7 @@
                                     <field name="kind"/>
                                     <field name="name"/>
                                     <field name="target"/>
+                                    <field name="prediction_label"/>
                                     <field name="value_label"/>
                                     <field name="percent" widget="progressbar"/>
                                     <field name="standing" widget="badge"
@@ -64,6 +65,7 @@
                                            decoration-info="standing == 'slightly'"
                                            decoration-muted="standing in ('none', 'upcoming')"/>
                                     <field name="breakdown_label" optional="show"/>
+                                    <field name="prediction_note" optional="hide"/>
                                     <field name="hint" optional="hide"/>
                                 </list>
                             </field>
@@ -71,6 +73,8 @@
                                 Each line counts everyone in the goal's period, not only the people a campaign reached.
                                 The numbers come straight from the database and stop moving after the last day.
                                 A line is on pace when its share of the target matches the time used.
+                                The prediction is the average of the same count over the three periods of the same length
+                                before the goal; it is worked out when the line is added and kept to compare with the result.
                             </div>
                         </page>
                         <page string="Notes" name="notes">

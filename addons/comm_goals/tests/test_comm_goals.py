@@ -197,6 +197,69 @@ class TestCommGoals(TransactionCase):
         self.assertGreaterEqual(split['Not recorded'], 1)
         self.assertIn('Form in WhatsApp: ', cvs.breakdown_label)
 
+    # ── Prediction from earlier periods ──────────────────────────────
+    def test_prediction_is_the_average_of_earlier_periods(self):
+        # A goal far ahead, so the periods before it hold only what this test puts there.
+        nothing = self._goal(100, 109).measure_ids
+        self.assertEqual(nothing.prediction, 0)
+        self.assertIn('Nothing to go on', nothing.prediction_note)
+        self.assertEqual(nothing.prediction_label, '')
+        a, b, c = self.people
+        self._backdate(a, -95)          # the 10 days just before the goal
+        self._backdate(b | c, -75)      # two periods further back; the one between stays empty
+        measure = self._goal(100, 109).measure_ids
+        self.assertEqual(measure.prediction, 1.0, "(2 + 0 + 1) / 3")
+        self.assertIn('3 periods of 10 days', measure.prediction_note)
+        self.assertIn('2, 0, 1', measure.prediction_note)
+        self.assertEqual(measure.prediction_label, '1')
+
+    def test_prediction_leaves_out_periods_before_anything_was_counted(self):
+        a, b, c = self.people
+        self._backdate(a, -95)
+        self._backdate(b | c, -85)
+        measure = self._goal(100, 109).measure_ids
+        self.assertEqual(measure.prediction, 2.0, "(2 + 1) / 2, rounded up; the empty oldest period is left out")
+        self.assertIn('2 periods of 10 days', measure.prediction_note)
+        self._backdate(b | c, 70)       # now only the period just before has anything
+        only = self._goal(100, 109).measure_ids
+        self.assertEqual(only.prediction, 1.0)
+        self.assertIn('The same count in the 10 days before the goal: 1', only.prediction_note)
+
+    def test_prediction_is_kept_and_moves_only_with_the_dates(self):
+        a, b, c = self.people
+        self._backdate(a, -95)
+        goal = self._goal(100, 109)
+        measure = goal.measure_ids
+        self.assertEqual(measure.prediction, 1.0)
+        self._backdate(b | c, -95)
+        self.env.invalidate_all()
+        self.assertEqual(measure.prediction, 1.0, "what happens later does not move a prediction")
+        goal.date_end = self.today + timedelta(days=104)
+        self.assertEqual(measure.prediction, 3.0, "new dates: worked out again, from the 5 days before the goal")
+        self.assertIn('5 days', measure.prediction_note)
+
+    def test_counts_that_follow_the_campaigns_have_no_prediction(self):
+        self._message(self.people[0], 'outbound', days_ago=3)
+        measure = self._goal(-1, 5, measures=(('messages_delivered', 10),)).measure_ids
+        self.assertEqual(measure.prediction, 0.0)
+        self.assertFalse(measure.prediction_note)
+
+    def test_prediction_on_the_campaign_and_the_report(self):
+        self._backdate(self.people, 8)
+        goal = self._goal(-5, -1, measures=(('new_contacts', 2), ('messages_delivered', 2)))
+        contacts, delivered = goal.measure_ids
+        self.assertEqual(contacts.prediction, 3.0, "the three contacts made in the 5 days before the goal")
+        data = goal._report_data()
+        self.assertTrue(data['predicted'])
+        first, second = data['rows']
+        self.assertEqual((first['predicted'], second['predicted'], second['ptick']), ('3', '—', False))
+        self.assertEqual(first['ptick'], 100.0, "the bar is scaled to the largest of target, prediction and result")
+        html = self.env['ir.actions.report']._render_qweb_html('comm_goals.report_goal', goal.ids)[0].decode()
+        self.assertIn('How the predictions were made', html)
+        self.assertIn('The same count in the 5 days before the goal: 3', html)
+        row = self.env['contact.centre.workspace'].with_user(self.agent).ws_campaign(self.campaign.id)
+        self.assertEqual(row['goals'][0]['measures'][0]['prediction'], '3')
+
     # ── Where the counted people came from, and the report ──────────
     def _candidates(self, phones):
         Candidate = self.env['chat2work.candidate']
