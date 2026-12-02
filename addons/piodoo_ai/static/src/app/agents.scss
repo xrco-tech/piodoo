@@ -7,7 +7,6 @@
     --pai-hair: #e5e7eb;
     --pai-text: #1f2937;
     --pai-muted: #5b6470;
-    --pai-mine: #ede9ec;
     --pai-blue: #1d4ed8;
     --pai-blue-bg: #eff6ff;
     --pai-ok: #1f7a45;
@@ -15,6 +14,14 @@
     --pai-warn-bg: #fffbeb;
     --pai-danger: #b91c1c;
     --pai-accent: #714b67;
+    // The chat, in the colours of the Chat2Work and Contact Centre workspaces.
+    --pai-sel: #ececef;
+    --pai-brand: #1b2a41;
+    --pai-on-brand: #ffffff;
+    --pai-out: #fff3c4;
+    --pai-out-line: #f0dc8c;
+    --pai-hi: #d9a400;
+    --pai-hi-soft: rgba(255, 196, 20, .3);
 
     display: flex;
     flex-direction: column;
@@ -248,30 +255,94 @@
     flex: none;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    width: 260px;
+    gap: 9px;
+    width: 270px;
     min-height: 0;
-    padding: 12px;
+    padding: 8px;
+}
+
+.o_pai_lhead { display: flex; gap: 6px; }
+
+.o_pai_new {
+    flex: none;
+    padding: 6px 11px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--pai-brand);
+    color: var(--pai-on-brand);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+}
+
+.o_pai_find {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    padding: 5px 10px;
+    border: 1px solid var(--pai-line);
+    border-radius: 999px;
+    color: var(--pai-muted);
+    font-size: 13px;
+
+    &:focus-within { border-color: var(--pai-brand); }
+    input {
+        flex: 1;
+        min-width: 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        color: var(--pai-text);
+        &::placeholder { color: var(--pai-muted); }
+    }
+}
+
+.o_pai_ib {
+    flex: none;
+    display: grid;
+    place-items: center;
+    min-width: 36px;
+    height: 32px;
+    border: 1px solid var(--pai-line);
+    border-radius: 8px;
+    background: var(--pai-box);
+    color: inherit;
 }
 
 .o_pai_chats { flex: 1; display: flex; flex-direction: column; gap: 2px; min-height: 0; overflow-y: auto; }
 
 .o_pai_chat_row {
+    flex: none;
     display: flex;
-    flex-direction: column;
+    align-items: center;
+    gap: 10px;
     width: 100%;
-    padding: 8px 10px;
+    padding: 8px 6px;
     border: 0;
-    border-radius: 8px;
-    background: transparent;
+    border-radius: 9px;
+    background: none;
     color: inherit;
     text-align: left;
 
-    &:hover { background: var(--pai-soft); }
-    &.active { background: var(--pai-mine); }
-    b { font-weight: 600; }
+    &:hover, &.active { background: var(--pai-sel); }
+    .o_pai_avatar { width: 32px; height: 32px; border-radius: 7px; font-size: 13px; }
 }
-.o_pai_chat_head { display: flex; align-items: baseline; gap: 8px; }
+
+.o_pai_rt {
+    flex: 1;
+    min-width: 0;
+
+    b { display: flex; justify-content: space-between; gap: 6px; font-weight: 500; }
+    em { overflow: hidden; font-style: normal; text-overflow: ellipsis; white-space: nowrap; }
+    time { flex: none; color: var(--pai-muted); font-size: 11px; font-weight: 400; }
+    p { display: flex; margin: 1px 0 0; color: var(--pai-muted); font-size: 13px; }
+}
+
+.o_pai_none { padding: 22px 8px; color: var(--pai-muted); font-weight: 600; text-align: center; }
+.o_pai_lfoot { font-size: 12px; text-align: center; }
 
 .o_pai_mid {
     flex: 1;
@@ -292,46 +363,149 @@
     .o_pai_avatar { width: 30px; height: 30px; border-radius: 8px; }
 }
 
+// A chat: the name in its own card, the thread on the open ground, as in the workspaces.
+.o_pai_mid.o_pai_talk {
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+
+    .o_pai_mid_head {
+        flex: none;
+        padding: 9px 14px;
+        border: 1px solid var(--pai-line);
+        border-radius: 12px;
+        background: var(--pai-box);
+    }
+}
+
 .o_pai_thread {
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 14px;
     min-height: 0;
+    padding: 6px 18px 4px;
     overflow-y: auto;
+
+    > :first-child { margin-top: auto; }
 }
 
-.o_pai_msg {
-    align-self: flex-start;
+.o_pai_hello {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 6px;
+    padding-bottom: 6px;
+
+    h2 { display: flex; align-items: center; gap: 10px; font-size: 28px; }
+    .o_pai_avatar { border-radius: 9px; font-size: 15px; }
+    p { max-width: 62ch; margin: 0; color: var(--pai-muted); }
+}
+
+.o_pai_day {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--pai-muted);
+    font-size: 12px;
+
+    &::before, &::after { content: ""; flex: 1; border-top: 1px solid var(--pai-line); }
+}
+
+// What you asked, on the right.
+.o_pai_q {
+    align-self: flex-end;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 3px;
     max-width: 78%;
 
-    &.o_pai_mine { align-self: flex-end; align-items: flex-end; }
+    small { color: var(--pai-muted); font-size: 11.5px; }
+    p {
+        max-width: 560px;
+        margin: 0;
+        padding: 8px 13px;
+        border: 1px solid var(--pai-out-line);
+        border-radius: 14px 14px 4px 14px;
+        background: var(--pai-out);
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+    }
 }
 
-.o_pai_bubble {
+// What the agent answered, beside its avatar.
+.o_pai_a {
+    align-self: flex-start;
     display: flex;
-    flex-direction: column;
-    gap: 8px;
-    padding: 8px 12px;
-    border: 1px solid var(--pai-line);
-    border-radius: 10px;
-    background: var(--pai-box);
+    gap: 10px;
+    max-width: 88%;
 
-    .o_pai_mine & { background: var(--pai-mine); }
+    > .o_pai_avatar { width: 32px; height: 32px; margin-top: 2px; border-radius: 7px; font-size: 13px; }
+}
+.o_pai_t { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-width: 600px; }
+.o_pai_who {
+    color: var(--pai-muted);
+    font-size: 12px;
+
+    b { margin-right: 6px; color: var(--pai-text); font-size: 13px; font-weight: 600; }
 }
 
-.o_pai_lines { margin: 0; padding-left: 18px; }
+.o_pai_md {
+    overflow-wrap: anywhere;
+
+    > :first-child { margin-top: 0; }
+    > :last-child { margin-bottom: 0; }
+    p, ul, ol { margin: 0 0 8px; }
+    ul, ol { padding-left: 20px; }
+    li + li { margin-top: 3px; }
+    h3, h4, h5, h6 { margin: 10px 0 4px; color: inherit; font-size: 14px; font-weight: 600; }
+    code { padding: 1px 4px; border-radius: 4px; background: var(--pai-sel); color: inherit; font-size: 12.5px; }
+    .o_pai_md_code { margin: 0 0 8px; padding: 8px; border-radius: 6px; background: var(--pai-sel); color: inherit; white-space: pre-wrap; }
+    .o_pai_md_code code { padding: 0; background: none; }
+    .o_pai_md_tablewrap { max-width: 100%; margin-bottom: 8px; overflow-x: auto; }
+    .o_pai_md_table {
+        border-collapse: collapse;
+        font-size: 13px;
+        white-space: nowrap;
+
+        th, td { padding: 4px 9px; border: 1px solid var(--pai-line); text-align: left; }
+        th { background: var(--pai-sel); font-weight: 600; }
+    }
+}
+
+.o_pai_lines { margin: 0; padding-left: 20px; }
+.o_pai_src { color: var(--pai-muted); font-size: 12px; }
 
 .o_pai_draft {
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    padding: 8px 10px;
-    border-left: 3px solid var(--pai-line);
-    background: var(--pai-soft);
+    gap: 4px;
+    padding: 10px 12px;
+    border: 1px dashed var(--pai-hi);
+    border-radius: 10px;
+    background: var(--pai-hi-soft);
+}
+
+// Follow-ups and yes-or-no answers, as round chips.
+.o_pai_reply {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+
+    button {
+        padding: 6px 13px;
+        border: 1px solid var(--pai-line);
+        border-radius: 999px;
+        background: var(--pai-box);
+        color: inherit;
+        font-size: 13px;
+        text-align: left;
+    }
+    button:hover:not(:disabled) { background: var(--pai-sel); }
+    button:disabled { opacity: .5; }
+    button.pri { border-color: var(--pai-brand); background: var(--pai-brand); color: var(--pai-on-brand); font-weight: 600; }
 }
 
 .o_pai_ask {
@@ -344,15 +518,67 @@
     background: var(--pai-warn-bg);
 }
 
-.o_pai_error { color: var(--pai-danger); }
+.o_pai_cant {
+    padding: 8px 12px;
+    border: 1px solid var(--pai-warn);
+    border-radius: 10px;
+    background: var(--pai-warn-bg);
+    color: var(--pai-warn);
+}
+
+.o_pai_think {
+    padding-left: 42px;
+    color: var(--pai-muted);
+    font-size: 13px;
+
+    i {
+        display: inline-block;
+        width: 5px;
+        height: 5px;
+        margin-left: 3px;
+        border-radius: 50%;
+        background: currentColor;
+        animation: o_pai_think 1.2s infinite;
+    }
+    i:nth-child(2) { animation-delay: .2s; }
+    i:nth-child(3) { animation-delay: .4s; }
+}
+@keyframes o_pai_think {
+    0%, 100% { opacity: .25; }
+    50% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+    .o_pai_think i { animation: none; }
+}
 
 .o_pai_composer {
+    flex: none;
     display: flex;
     align-items: flex-end;
-    gap: 8px;
+    gap: 9px;
+    margin: 0 14px;
+    padding: 8px 8px 8px 16px;
+    border: 1px solid var(--pai-brand);
+    border-radius: 18px;
+    background: var(--pai-box);
 
-    textarea { flex: 1; resize: none; }
+    textarea {
+        flex: 1;
+        min-width: 0;
+        max-height: 96px;
+        padding: 2px 0;
+        border: 0;
+        outline: 0;
+        background: none;
+        color: var(--pai-text);
+        resize: none;
+        &::placeholder { color: var(--pai-muted); }
+    }
+    button { flex: none; padding: 4px 8px; border: 0; background: none; color: var(--pai-brand); font-size: 16px; }
+    button:disabled { opacity: .5; }
+    &:focus-within { box-shadow: 0 0 0 2px var(--pai-hi-soft); }
 }
+.o_pai_note { flex: none; margin: 0 16px 2px; color: var(--pai-muted); font-size: 11.5px; text-align: center; }
 
 .o_pai_days { min-height: 0; overflow-y: auto; }
 
