@@ -431,8 +431,30 @@ html .o_web_client > .o_action_manager > .o_action.o_sdb_ws { flex-direction: ro
         p { margin: 0 0 10px; }
         ul, ol { margin: 0 0 10px; padding-left: 22px; }
         li { margin-bottom: 4px; }
-        table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
-        td, th { padding: 6px 10px; border: 1px solid var(--sdb-line); vertical-align: top; }
+        // Tables: one outer line with rounded corners, a grey band behind the headings.
+        table {
+            width: 100%;
+            margin-bottom: 10px;
+            border-collapse: separate;
+            border-spacing: 0;
+            border: 1px solid var(--sdb-line);
+            border-radius: 8px;
+            overflow: hidden;
+        }
+        td, th {
+            padding: 8px 12px;
+            border: 0;
+            border-bottom: 1px solid var(--sdb-line);
+            vertical-align: top;
+            text-align: left;
+            background: transparent;
+            box-shadow: none;
+            color: var(--sdb-fg);
+            > p:last-child { margin-bottom: 0; }
+        }
+        td + td, td + th, th + td, th + th { border-left: 1px solid var(--sdb-line); }
+        th { background: var(--sdb-line-soft); font-size: 13px; font-weight: 600; }
+        tbody:last-child > tr:last-child > *, table > tr:last-child > * { border-bottom: 0; }
         img { max-width: 100%; height: auto; }
     }
     .o_sdb_qa {
