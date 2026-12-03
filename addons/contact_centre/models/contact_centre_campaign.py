@@ -154,10 +154,14 @@ class ContactCentreCampaign(models.Model):
             'date_start': fields.Datetime.now(),
             'send_progress': 0,
             'send_last_batch_at': False,
+            'left_out': False,
         })
 
     def action_done(self):
         self.write({'state': 'done', 'date_end': fields.Datetime.now()})
+        for campaign in self:
+            if campaign.left_out_count:
+                campaign.message_post(body="Left out of this campaign: %s." % campaign.left_out_words)
 
     def action_cancel(self):
         self.write({'state': 'cancelled'})
@@ -290,6 +294,12 @@ class ContactCentreCampaign(models.Model):
             self.action_done()
             return
 
+        # Marketing waits for the hours the law allows; nothing is lost, the
+        # cron carries on from the same contact when the hours open again.
+        if not self._may_send_now():
+            _logger.info("Campaign %s: outside marketing hours, waiting.", self.name)
+            return
+
         # Enforce batch delay (skip if it's too soon for the next batch)
         if self.batch_send and self.send_last_batch_at:
             elapsed = (fields.Datetime.now() - self.send_last_batch_at).total_seconds()
@@ -308,10 +318,21 @@ class ContactCentreCampaign(models.Model):
 
         batch = contacts[start_idx:end_idx]
         sent_in_batch = 0
+        left_out = {}
+        waited = False
 
-        for i, contact in enumerate(batch):
-            if i > 0 and self.throttle_delay > 0:
+        for contact in batch:
+            reason = self._left_out_reason(contact)
+            if reason:
+                left_out[reason] = left_out.get(reason, 0) + 1
+                sent_in_batch += 1
+                continue
+            if waited and self.throttle_delay > 0:
                 time.sleep(self.throttle_delay)
+                # A slow batch can run past closing time.
+                if not self._may_send_now():
+                    break
+            waited = True
             try:
                 self._send_to_contact(contact)
             except Exception as e:
@@ -322,6 +343,7 @@ class ContactCentreCampaign(models.Model):
             sent_in_batch += 1
 
         new_progress = start_idx + sent_in_batch
+        self._count_left_out(left_out)
         self.write({
             'send_progress': new_progress,
             'send_last_batch_at': fields.Datetime.now(),
@@ -337,15 +359,14 @@ class ContactCentreCampaign(models.Model):
 
     def _send_to_contact(self, contact):
         """Dispatch a message to a single contact on the configured channel(s)."""
-        body = self.template_id.body_text or ''
         channel = self.channel
 
         if channel in ('whatsapp', 'both'):
-            self._send_whatsapp(contact, body)
+            self._send_whatsapp(contact, self._campaign_body('whatsapp'))
         if channel in ('sms', 'both'):
-            self._send_sms(contact, body)
+            self._send_sms(contact, self._campaign_body('sms'))
         if channel == 'email':
-            self._send_email(contact, body)
+            self._send_email(contact, self._campaign_body('email'))
 
     def _send_whatsapp(self, contact, body):
         phone = contact.phone_number

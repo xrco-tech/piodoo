@@ -25,6 +25,9 @@
                     <filter string="Has Messages" name="has_messages"
                             domain="[('centre_message_ids', '!=', False)]"/>
                     <separator/>
+                    <filter string="Consent on record" name="has_consent" domain="[('marketing_consent', '!=', 'none')]"/>
+                    <filter string="No consent on record" name="no_consent" domain="[('marketing_consent', '=', 'none')]"/>
+                    <filter string="Asked us to stop" name="opted_out" domain="[('opted_out', '=', True)]"/>
                     <group expand="0" string="Group By">
                         <filter string="Tags" name="group_by_tags"
                                 context="{'group_by': 'tag_ids'}"/>
@@ -104,14 +107,17 @@
             <field name="name">contact.centre.contact.list</field>
             <field name="model">contact.centre.contact</field>
             <field name="arch" type="xml">
-                <list string="Contacts"
+                <list string="Contacts" multi_edit="1"
                       decoration-muted="last_contact_date == False">
                     <field name="name"/>
                     <field name="phone_number"/>
                     <field name="email"/>
                     <field name="tag_ids" widget="many2many_tags"
                            options="{'color_field': 'color'}"/>
-                    <field name="last_contact_date" optional="show"/>
+                    <field name="marketing_consent" optional="show"/>
+                    <field name="marketing_consent_note" optional="hide"/>
+                    <field name="opted_out" optional="show"/>
+                    <field name="last_contact_date" optional="show" readonly="1"/>
                     <field name="message_count" string="Messages" optional="show"/>
                     <field name="campaign_count" string="Campaigns" optional="show"/>
                 </list>
@@ -146,6 +152,19 @@
                             <group>
                                 <field name="tag_ids" widget="many2many_tags"
                                        options="{'color_field': 'color'}"/>
+                            </group>
+                        </group>
+                        <group>
+                            <group string="Marketing consent">
+                                <field name="marketing_consent"/>
+                                <field name="marketing_consent_date" invisible="marketing_consent == 'none'"/>
+                                <field name="marketing_consent_note" invisible="marketing_consent == 'none'"
+                                       placeholder="For example: ticked the box on the sign-up form"/>
+                            </group>
+                            <group string="Opt-out">
+                                <field name="opted_out"/>
+                                <field name="opted_out_at" invisible="not opted_out" readonly="1"/>
+                                <field name="opted_out_how" invisible="not opted_out"/>
                             </group>
                         </group>
                         <notebook>

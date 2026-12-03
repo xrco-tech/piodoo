@@ -165,6 +165,13 @@ class ContactCentreWebhookController(http.Controller):
             'message_timestamp': fields.Datetime.now(),
         })
 
+        # STOP and START are recorded before anything else answers.
+        stop_word = False
+        try:
+            stop_word = contact.sudo()._cc_stop_word('whatsapp', body)
+        except Exception as e:
+            _logger.error("Opt-out handling error (WhatsApp): %s", e)
+
         # Route through chatbot if one is active for this contact/channel
         handled = False
         try:
@@ -177,11 +184,18 @@ class ContactCentreWebhookController(http.Controller):
         # No chatbot matched — fall back to a keyword/inbound automation reply
         if not handled:
             try:
-                request.env['contact.centre.automation'].sudo().check_and_fire(
+                handled = request.env['contact.centre.automation'].sudo().check_and_fire(
                     contact, 'whatsapp', body, cc_message=cc_msg
                 )
             except Exception as e:
                 _logger.error("Automation firing error (WhatsApp): %s", e)
+
+        # Nothing of ours answered a STOP or START: confirm it in plain words.
+        if stop_word and not handled:
+            try:
+                request.env['contact.centre.automation'].sudo()._cc_confirm_stop_word(contact, 'whatsapp', stop_word)
+            except Exception as e:
+                _logger.error("Opt-out confirmation error (WhatsApp): %s", e)
 
     # -------------------------------------------------------------------------
     # SMS webhook (InfoBip delivery reports – mirrors comm_sms logic)
@@ -278,6 +292,13 @@ class ContactCentreWebhookController(http.Controller):
             'message_timestamp': fields.Datetime.now(),
         })
 
+        # STOP and START are recorded before anything else answers.
+        stop_word = False
+        try:
+            stop_word = contact.sudo()._cc_stop_word('sms', body)
+        except Exception as e:
+            _logger.error("Opt-out handling error (SMS): %s", e)
+
         # Route through chatbot
         handled = False
         try:
@@ -290,11 +311,18 @@ class ContactCentreWebhookController(http.Controller):
         # No chatbot matched — fall back to a keyword/inbound automation reply
         if not handled:
             try:
-                request.env['contact.centre.automation'].sudo().check_and_fire(
+                handled = request.env['contact.centre.automation'].sudo().check_and_fire(
                     contact, 'sms', body, cc_message=cc_msg
                 )
             except Exception as e:
                 _logger.error("Automation firing error (SMS): %s", e)
+
+        # Nothing of ours answered a STOP or START: confirm it in plain words.
+        if stop_word and not handled:
+            try:
+                request.env['contact.centre.automation'].sudo()._cc_confirm_stop_word(contact, 'sms', stop_word)
+            except Exception as e:
+                _logger.error("Opt-out confirmation error (SMS): %s", e)
 
     # -------------------------------------------------------------------------
     # Email webhook

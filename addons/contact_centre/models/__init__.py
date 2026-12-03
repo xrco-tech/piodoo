@@ -11,3 +11,4 @@ from . import contact_centre_dashboard_card
 from . import whatsapp_config
 from . import sms_config
 from . import email_config
+from . import contact_centre_compliance
