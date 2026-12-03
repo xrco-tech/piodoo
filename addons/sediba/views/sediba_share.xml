@@ -35,6 +35,7 @@
         .text img { border: 1px solid #dfe3e8; border-radius: 6px; }
         table { border-collapse: collapse; width: 100%; margin: 0 0 16px; }
         .text table td, .text table th { border: 1px solid #c9d0d8; padding: 6px 10px; vertical-align: top; text-align: left; }
+        .text table th { background: #eceef1; font-size: 13px; font-weight: 600; }
         .text table p { margin: 0; }
         .text blockquote { margin: 0 0 12px; padding-left: 14px; border-left: 3px solid #c9d0d8; color: #3d4856; }
         .block { border: 1px solid #dfe3e8; border-radius: 6px; padding: 14px 16px 6px; margin: 0 0 16px; page-break-inside: avoid; }
