@@ -94,6 +94,32 @@ SCHEMA = {
 }
 
 
+def ask_ai(env, api_key, system, schema, text, feature):
+    """The AI's answer to `text`, as a dict shaped like `schema`. Raises when
+    it cannot answer. What it used is recorded under Contact Centre."""
+    model = env['ir.config_parameter'].sudo().get_param('comm_goals.describe_model', DEFAULT_MODEL)
+    response = requests.post(API_URL, timeout=REQUEST_TIMEOUT, headers={
+        'x-api-key': api_key,
+        'anthropic-version': API_VERSION,
+        'content-type': 'application/json',
+    }, json={
+        'model': model,
+        'max_tokens': 1500,
+        'system': [{'type': 'text', 'text': system, 'cache_control': {'type': 'ephemeral'}}],
+        'output_config': {'effort': 'low', 'format': {'type': 'json_schema', 'schema': schema}},
+        'messages': [{'role': 'user', 'content': text}],
+    })
+    if response.status_code != 200:
+        raise ValueError('Anthropic returned %s' % response.status_code)
+    body = response.json()
+    Event = env.get('comm.billing.event')
+    if Event is not None:
+        Event._log_llm_usage(model, body.get('usage'), source='contact_centre', feature=feature)
+    if body.get('stop_reason') != 'end_turn':
+        raise ValueError('Stopped early: %s' % body.get('stop_reason'))
+    return json.loads(''.join(b.get('text', '') for b in body.get('content', []) if b.get('type') == 'text'))
+
+
 class CommGoalMeasure(models.Model):
     _inherit = 'comm.goal.measure'
 
@@ -106,9 +132,12 @@ class CommGoalMeasure(models.Model):
         """The record types a described count may use: for each, the dates
         the period can run on and the fields a filter may look at. Nothing
         else can be counted this way. `people` is the field holding a phone
-        number, when the records are people. Other add-ons extend this."""
+        number, when the records are people (it switches on the split by
+        campaign). `phone` is the number a campaign would message, and marks
+        the record types an audience can be described from. Other add-ons
+        extend this."""
         return [
-            {'model': 'chat2work.candidate', 'label': _("Candidates"), 'people': 'phone',
+            {'model': 'chat2work.candidate', 'label': _("Candidates"), 'people': 'phone', 'phone': 'phone',
              'dates': {'create_date': _("Joined"), 'cv_submitted_at': _("CV submitted"),
                        'consent_at': _("Consent given"), 'id_check_at': _("ID checked")},
              'fields': ['stage', 'province', 'field', 'location', 'employment_status', 'job_seeking', 'wanted_work',
@@ -120,7 +149,7 @@ class CommGoalMeasure(models.Model):
             {'model': 'chat2work.callback.request', 'label': _("Callback requests"),
              'dates': {'create_date': _("Requested")},
              'fields': ['state', 'channel']},
-            {'model': 'contact.centre.contact', 'label': _("Contact Centre contacts"),
+            {'model': 'contact.centre.contact', 'label': _("Contact Centre contacts"), 'phone': 'phone_number',
              'dates': {'create_date': _("Added"), 'last_contact_date': _("Last contact")},
              'fields': ['email']},
             {'model': 'contact.centre.message', 'label': _("Contact Centre messages"),
@@ -160,12 +189,12 @@ class CommGoalMeasure(models.Model):
         return usable
 
     @api.model
-    def _describable_text(self):
-        """The approved list as the AI reads it."""
+    def _describable_text(self, entries=None):
+        """The approved list (or the given part of it) as the AI reads it."""
         kinds = {'selection': 'choice', 'boolean': 'yes/no', 'char': 'text', 'many2one': 'linked record',
                  'integer': 'number', 'float': 'number', 'date': 'date', 'datetime': 'date'}
         blocks = []
-        for entry in self._describable_now():
+        for entry in (self._describable_now() if entries is None else entries):
             Model = self.env[entry['model']]
             lines = ['%s: %s' % (entry['model'], entry['label']),
                      '  dates: ' + '; '.join('%s (%s)' % item for item in entry['dates'].items()),
@@ -191,8 +220,13 @@ class CommGoalMeasure(models.Model):
             raise ValueError('record type %r is not on the list' % raw.get('model'))
         if raw.get('date') not in entry['dates']:
             raise ValueError('date %r is not on the list' % raw.get('date'))
+        return {'model': entry['model'], 'date': raw['date'], 'filters': self._clean_filters(entry, raw.get('filters'))}
+
+    @api.model
+    def _clean_filters(self, entry, filters):
+        """`filters` checked against one entry of the approved list, or ValueError."""
         Model = self.env[entry['model']]
-        filters = raw.get('filters') or []
+        filters = filters or []
         if not isinstance(filters, list) or len(filters) > MAX_FILTERS:
             raise ValueError('too many filters')
         clean = []
@@ -226,7 +260,7 @@ class CommGoalMeasure(models.Model):
                     raise ValueError('one number expected for %s' % name)
                 float(values[0])    # ValueError when it is not a number
             clean.append({'field': name, 'op': op, 'values': values})
-        return {'model': entry['model'], 'date': raw['date'], 'filters': clean}
+        return clean
 
     @api.model
     def _definition_domain(self, definition):
@@ -257,9 +291,19 @@ class CommGoalMeasure(models.Model):
         """A checked definition in plain words, built from what is saved
         (not from what the AI said about it)."""
         entry = next(e for e in self._describable() if e['model'] == definition['model'])
-        Model = self.env[definition['model']]
+        parts = self._filter_words(definition['model'], definition['filters'])
+        text = _("%(records)s whose \"%(date)s\" date falls in the goal's period",
+                 records=entry['label'], date=entry['dates'].get(definition['date'], definition['date']))
+        if parts:
+            text += _(", where %s", _(" and ").join(parts))
+        return text + '.'
+
+    @api.model
+    def _filter_words(self, model, filters):
+        """Checked filters in plain words, one phrase each."""
+        Model = self.env[model]
         parts = []
-        for item in definition['filters']:
+        for item in filters:
             field = Model._fields[item['field']]
             label = '"%s"' % field._description_string(self.env)
             values = item['values']
@@ -284,11 +328,7 @@ class CommGoalMeasure(models.Model):
                 words = {'more_than': _("more than"), 'at_least': _("at least"),
                          'less_than': _("less than"), 'at_most': _("at most")}[op]
                 parts.append(_("%(field)s is %(words)s %(values)s", field=label, words=words, values=listed))
-        text = _("%(records)s whose \"%(date)s\" date falls in the goal's period",
-                 records=entry['label'], date=entry['dates'].get(definition['date'], definition['date']))
-        if parts:
-            text += _(", where %s", _(" and ").join(parts))
-        return text + '.'
+        return parts
 
     def _definition(self):
         """This line's definition, checked again against today's list, or False."""
@@ -367,29 +407,9 @@ class CommGoalDescribe(models.TransientModel):
 
     def _ask_ai(self, api_key, ask):
         """The AI's answer to `ask`, as a dict. Raises when it cannot answer."""
-        Measure = self.env['comm.goal.measure']
-        model = self.env['ir.config_parameter'].sudo().get_param('comm_goals.describe_model', DEFAULT_MODEL)
-        response = requests.post(API_URL, timeout=REQUEST_TIMEOUT, headers={
-            'x-api-key': api_key,
-            'anthropic-version': API_VERSION,
-            'content-type': 'application/json',
-        }, json={
-            'model': model,
-            'max_tokens': 1500,
-            'system': [{'type': 'text', 'text': SYSTEM % Measure._describable_text(),
-                        'cache_control': {'type': 'ephemeral'}}],
-            'output_config': {'effort': 'low', 'format': {'type': 'json_schema', 'schema': SCHEMA}},
-            'messages': [{'role': 'user', 'content': '<request>\n%s\n</request>' % ask.replace('</request>', '')}],
-        })
-        if response.status_code != 200:
-            raise ValueError('Anthropic returned %s' % response.status_code)
-        body = response.json()
-        Event = self.env.get('comm.billing.event')
-        if Event is not None:
-            Event._log_llm_usage(model, body.get('usage'), source='contact_centre', feature='goal_describe')
-        if body.get('stop_reason') != 'end_turn':
-            raise ValueError('Stopped early: %s' % body.get('stop_reason'))
-        return json.loads(''.join(b.get('text', '') for b in body.get('content', []) if b.get('type') == 'text'))
+        system = SYSTEM % self.env['comm.goal.measure']._describable_text()
+        return ask_ai(self.env, api_key, system, SCHEMA,
+                      '<request>\n%s\n</request>' % ask.replace('</request>', ''), 'goal_describe')
 
     def action_work_out(self):
         self.ensure_one()
@@ -455,4 +475,4 @@ class CommGoalDescribe(models.TransientModel):
             'target': self.target, 'ask': self.ask, 'definition': definition,
             'sequence': max(self.goal_id.measure_ids.mapped('sequence') or [0]) + 1,
         })
-        return {'type': 'ir.actions.act_window_close'}
+        return {'type': 'ir.actions.client', 'tag': 'soft_reload'}    # so the goal behind shows the new line

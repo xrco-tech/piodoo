@@ -132,8 +132,14 @@
                     <field name="goal_count" widget="statinfo" string="Goals"/>
                 </button>
             </xpath>
+            <xpath expr="//header/button[@name='action_start']" position="after">
+                <button name="action_describe_audience" string="Describe the audience" type="object"
+                        invisible="state != 'draft' or not id"
+                        groups="contact_centre.group_contact_centre_manager"/>
+            </xpath>
             <field name="template_id" position="before">
                 <field name="goal_ids" widget="many2many_tags"/>
+                <field name="audience_ask" invisible="not audience_ask"/>
             </field>
         </field>
     </record>

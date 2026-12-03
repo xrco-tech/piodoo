@@ -49,6 +49,13 @@
                 </button>
             </div>
         </xpath>
+        <!-- People for a draft campaign, found from a description. -->
+        <xpath expr="//p[@t-if='!campaign.people.length']" position="after">
+            <button t-if="campaign.can_manage and campaign.state === 'draft'" type="button" class="o_ccw_link"
+                    t-on-click="() => this.action.doAction({ type: 'ir.actions.act_window', res_model: 'comm.goal.audience', views: [[false, 'form']], target: 'new', name: 'Describe the audience', context: { default_campaign_id: campaign.id, comm_goals_workspace: true } }, { onClose: () => this.open(campaign.id, true) })">
+                Describe who should get this
+            </button>
+        </xpath>
     </t>
 
 </templates>
