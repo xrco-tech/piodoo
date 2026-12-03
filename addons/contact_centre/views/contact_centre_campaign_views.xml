@@ -43,6 +43,10 @@
                         <field name="state" widget="statusbar"
                                statusbar_visible="draft,running,done"/>
                     </header>
+                    <field name="send_note" invisible="1"/>
+                    <div class="alert alert-info mb-0" role="status" invisible="not send_note">
+                        <field name="send_note" nolabel="1" readonly="1"/>
+                    </div>
                     <sheet>
                         <div class="oe_button_box" name="button_box">
                             <button class="oe_stat_button" type="object"
@@ -76,6 +80,7 @@
                             <group>
                                 <field name="name"/>
                                 <field name="campaign_type"/>
+                                <field name="purpose" invisible="campaign_type != 'outbound'"/>
                                 <field name="channel"/>
                                 <field name="template_id"/>
                                 <field name="script_id"/>
@@ -124,6 +129,8 @@
                                         <field name="send_progress" string="Contacts Sent"/>
                                         <field name="contact_count" string="Total Contacts"/>
                                         <field name="send_last_batch_at"/>
+                                        <field name="left_out_count" invisible="not left_out_count"/>
+                                        <field name="left_out_words" invisible="not left_out_count"/>
                                     </group>
                                 </group>
                             </page>
