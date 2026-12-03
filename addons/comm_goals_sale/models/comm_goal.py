@@ -17,10 +17,10 @@ class CommGoalMeasure(models.Model):
         return super()._catalogue() + [
             {'key': 'sales_value', 'label': _("Sales of a product (value)"), 'models': ['sale.order.line'],
              'hint': _("Value, tax included, of confirmed orders for the product dated in the period."),
-             'count': '_count_sales_value'},
+             'count': '_count_sales_value', 'predict': True},
             {'key': 'sales_orders', 'label': _("Sales of a product (orders)"), 'models': ['sale.order.line'],
              'hint': _("Confirmed orders that include the product, dated in the period."),
-             'count': '_count_sales_orders'},
+             'count': '_count_sales_orders', 'predict': True},
         ]
 
     @api.constrains('kind', 'product_id')
@@ -36,6 +36,7 @@ class CommGoalMeasure(models.Model):
     def _onchange_sales_name(self):
         if self.kind in SALES_KINDS and self.product_id:
             self.name = self._sales_name(self.kind, self.product_id)
+        self.prediction, self.prediction_note = self._predict()
 
     @api.model_create_multi
     def create(self, vals_list):
@@ -44,12 +45,9 @@ class CommGoalMeasure(models.Model):
                 vals['name'] = self._sales_name(vals['kind'], self.env['product.product'].browse(vals['product_id']))
         return super().create(vals_list)
 
-    def write(self, vals):
-        res = super().write(vals)
-        if 'product_id' in vals and 'frozen' not in vals:
-            self.filtered('frozen').write({'frozen': False})
-            self.goal_id._freeze_finished()
-        return res
+    @api.model
+    def _recount_fields(self):
+        return super()._recount_fields() + ['product_id']
 
     def _sales_domain(self, start, end):
         return [('product_id', '=', self.product_id.id), ('order_id.state', 'in', ('sale', 'done')),
