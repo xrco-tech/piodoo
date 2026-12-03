@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Goals',
-    'version': '18.0.1.2.0',
+    'version': '18.0.1.3.0',
     'category': 'Communications',
     'summary': 'What a set of campaigns is meant to achieve: counts with targets, tracked over the goal\'s own dates',
     'description': """
@@ -24,6 +24,12 @@ A goal says what one or more campaigns are meant to achieve, and by when.
   prediction when it is added: the average of the same count over the three
   periods of the same length before the goal. It is kept, and shown next to
   the target and the result. Plain arithmetic, no AI.
+- A count that is not on the list can be described in the manager's own
+  words. AI turns the words into a count over an approved list of record
+  types and fields, the screen shows in plain words what was understood and
+  what it comes to, and it joins the goal only when the manager adds it.
+  After that it is a plain database count like the rest. When something
+  cannot be counted this way, it says so.
 - A goal has a report to download: target against result for each count, how
   many of the people counted the campaigns had reached first (information
   only), and what the campaigns cost for people who may see billing.
@@ -35,6 +41,7 @@ A goal says what one or more campaigns are meant to achieve, and by when.
         'security/ir.model.access.csv',
         'data/ir_cron.xml',
         'views/comm_goal_views.xml',
+        'views/comm_goal_describe_views.xml',
         'report/comm_goal_report.xml',
     ],
     'assets': {
