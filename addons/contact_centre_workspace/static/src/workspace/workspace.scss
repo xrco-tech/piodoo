@@ -1470,3 +1470,33 @@ html .o_web_client > .o_action_manager > .o_action.o_ccw { flex-direction: row; 
         .o_ccw_pop .o_ccw_menu { max-width: calc(100vw - 16px); }
     }
 }
+
+// ── Consent, opt-out and sending hours ──────────────────────────────────
+.o_ccw {
+    --ccw-bad-bg: #fbe4e7;
+    --ccw-bad-line: #f0b8c0;
+    --ccw-bad-fg: #9a1c2c;
+
+    .o_ccw_tag.bad { background: var(--ccw-bad-bg); color: var(--ccw-bad-fg); border: 1px solid var(--ccw-bad-line); }
+    .o_ccw_banner.bad { background: var(--ccw-bad-bg); border-color: var(--ccw-bad-line); color: var(--ccw-bad-fg); }
+    // A notice with a sentence in it, not one line and a button.
+    .o_ccw_calldetail > .o_ccw_banner { display: block; padding: 8px 14px; font-weight: 500; }
+    .o_ccw_consent {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+
+        > .o_ccw_shead, > label, > .o_ccw_formacts, > .o_ccw_wide, > .o_ccw_confirm { align-self: stretch; }
+        h5 { margin: 0; }
+        input { width: 100%; }
+    }
+    .o_ccw_link.inline { display: inline; width: auto; margin: 0; padding: 0; }
+    // Headings follow the workspace's own text colour, so they stay readable in dark mode.
+    h4, h5 { color: var(--ccw-fg); }
+    .o_ccw_stats.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 767.98px) {
+    .o_ccw .o_ccw_stats.five { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+

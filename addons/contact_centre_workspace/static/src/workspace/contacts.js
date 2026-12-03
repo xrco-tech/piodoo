@@ -40,6 +40,9 @@ export class ContactCentreContacts extends Component {
             infoOpen: true,
             form: null,            // { name, phone, email, error, saving } while editing or adding
             adding: false,
+            consentForm: null,     // { value, note, error, saving } while recording consent
+            stopAsk: false,        // "stop" or "lift": waiting for a second click
+            stopError: "",
         });
         this.when = when;
         this.searchLater = useDebounced(() => this.loadAndLand(), 300);
@@ -103,6 +106,9 @@ export class ContactCentreContacts extends Component {
         this.state.sel = id;
         this.state.form = null;
         this.state.adding = false;
+        this.state.consentForm = null;
+        this.state.stopAsk = false;
+        this.state.stopError = "";
         if (!stay) {
             this.props.setPane("thread");
         }
@@ -124,6 +130,9 @@ export class ContactCentreContacts extends Component {
             { key: "recent", label: _t("Last 30 days") },
             { key: "never", label: _t("Never contacted") },
             { key: "campaign", label: _t("In a running campaign") },
+            { key: "consent", label: _t("Has consent") },
+            { key: "no_consent", label: _t("No consent") },
+            { key: "stopped", label: _t("Asked to stop") },
         ];
     }
 
@@ -150,6 +159,82 @@ export class ContactCentreContacts extends Component {
     /** Second line of a row: the number, else the email. */
     line(row) {
         return row.phone || row.email || _t("No phone number or email");
+    }
+
+    /** The label on a row: asked to stop comes first, then what consent we hold. */
+    consentTag(row) {
+        if (row.stopped) {
+            return { cls: "bad", label: _t("Asked to stop") };
+        }
+        return {
+            given: { cls: "ok", label: _t("Agreed") },
+            customer: { cls: "ok", label: _t("Customer") },
+        }[row.consent] || { cls: "warn", label: _t("No consent") };
+    }
+
+    // ── Consent and opt-out ──────────────────────────────────────────────
+    day(value) {
+        return value ? deserializeDateTime(value + " 00:00:00").toFormat("d MMMM yyyy") : "";
+    }
+
+    editConsent() {
+        const consent = this.state.contact.consent;
+        this.state.consentForm = {
+            value: consent.value === "none" ? "given" : consent.value, note: consent.note, error: "", saving: false,
+        };
+    }
+
+    cancelConsent() {
+        this.state.consentForm = null;
+    }
+
+    onConsentField(ev) {
+        this.state.consentForm[ev.target.name] = ev.target.value;
+    }
+
+    /** What the list row says follows what was just saved. */
+    syncRow() {
+        const contact = this.state.contact;
+        const row = this.state.rows.find((r) => r.id === contact.id);
+        if (row) {
+            row.consent = contact.consent.value;
+            row.stopped = contact.consent.stopped;
+        }
+    }
+
+    async saveConsent() {
+        const form = this.state.consentForm;
+        if (!form || form.saving) {
+            return;
+        }
+        form.saving = true;
+        form.error = "";
+        try {
+            this.state.contact.consent = await this.orm.silent.call(
+                WS, "ws_contact_set_consent", [this.state.contact.id, form.value, form.note]);
+            this.state.consentForm = null;
+            this.syncRow();
+        } catch (error) {
+            form.saving = false;
+            form.error = (error && error.data && error.data.message) || _t("That could not be saved.");
+        }
+    }
+
+    askStop(what) {
+        this.state.stopAsk = what;
+        this.state.stopError = "";
+    }
+
+    async setStopped() {
+        const stopped = this.state.stopAsk === "stop";
+        try {
+            this.state.contact.consent = await this.orm.silent.call(
+                WS, "ws_contact_set_stopped", [this.state.contact.id, stopped]);
+            this.state.stopAsk = false;
+            this.syncRow();
+        } catch (error) {
+            this.state.stopError = (error && error.data && error.data.message) || _t("That could not be saved.");
+        }
     }
 
     // ── One contact ──────────────────────────────────────────────────────

@@ -42,6 +42,7 @@ export class ContactCentreCampaigns extends Component {
             confirm: false,        // the action waiting for a second click
             working: false,
             error: "",
+            leftOut: null,         // { people, more } while "See who" is open
         });
         this.when = when;
         this.searchLater = useDebounced(() => this.loadAndLand(), 300);
@@ -103,6 +104,7 @@ export class ContactCentreCampaigns extends Component {
         this.state.sel = id;
         this.state.confirm = false;
         this.state.error = "";
+        this.state.leftOut = null;
         if (!stay) {
             this.props.setPane("thread");
         }
@@ -175,6 +177,30 @@ export class ContactCentreCampaigns extends Component {
     get progressWidth() {
         const progress = this.state.campaign.progress;
         return `${Math.round((100 * progress.done) / Math.max(1, progress.total))}%`;
+    }
+
+    // ── Consent, opt-out and hours ───────────────────────────────────────
+    /** The people shown: the campaign's first contacts, or only those left out. */
+    get people() {
+        return this.state.leftOut ? this.state.leftOut.people : this.state.campaign.people;
+    }
+
+    async seeLeftOut() {
+        this.state.leftOut = await this.orm.call(WS, "ws_campaign_left_out", [this.state.campaign.id]);
+    }
+
+    seeEveryone() {
+        this.state.leftOut = null;
+    }
+
+    async setPurpose(ev) {
+        this.state.error = "";
+        try {
+            this.state.campaign = await this.orm.silent.call(WS, "ws_campaign_set_purpose", [this.state.campaign.id, ev.target.value]);
+            this.state.leftOut = null;
+        } catch (error) {
+            this.state.error = (error && error.data && error.data.message) || _t("That could not be saved.");
+        }
     }
 
     get facts() {

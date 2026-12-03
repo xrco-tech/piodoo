@@ -83,6 +83,18 @@ def marketing_allowed(moment, extra_days=()):
     return 8 <= hour < 20
 
 
+def next_marketing_opening(moment, extra_days=()):
+    """The next moment marketing may go out, from this one (South African time)."""
+    if marketing_allowed(moment, extra_days):
+        return moment
+    step = moment.replace(minute=0, second=0, microsecond=0)
+    for _hour in range(24 * 21):
+        step += timedelta(hours=1)
+        if marketing_allowed(step, extra_days):
+            return step
+    return False
+
+
 def _word(body):
     return re.sub(r'[\s.!]+', ' ', (body or '')).strip().upper()
 
@@ -213,7 +225,8 @@ class ContactCentreCampaign(models.Model):
             return 'no_consent'
         return False
 
-    def _count_left_out(self, counts):
+    def _count_left_out(self, counts, people=None):
+        """Add to the totals, and keep who was left out and why."""
         self.ensure_one()
         if not counts:
             return
@@ -221,6 +234,19 @@ class ContactCentreCampaign(models.Model):
         for reason, number in counts.items():
             total[reason] = total.get(reason, 0) + number
         self.left_out = total
+        if people:
+            self.env['contact.centre.campaign.left.out'].sudo().create([
+                {'campaign_id': self.id, 'contact_id': contact.id, 'reason': reason} for contact, reason in people])
+
+    def _clear_left_out(self):
+        self.env['contact.centre.campaign.left.out'].sudo().search([('campaign_id', 'in', self.ids)]).unlink()
+        self.write({'left_out': False})
+
+    @api.model
+    def _next_marketing_opening(self):
+        """When marketing may next go out, as a South African time; now, if it may already."""
+        moment = pytz.utc.localize(fields.Datetime.now()).astimezone(TZ)
+        return next_marketing_opening(moment, self._extra_no_marketing_days())
 
     def _campaign_body(self, channel):
         """The template's words; marketing on WhatsApp or SMS always says how to opt out."""
@@ -242,3 +268,16 @@ class ContactCentreAutomation(models.Model):
             self.browse()._fire_whatsapp(contact, body)
         elif channel == 'sms':
             self.browse()._fire_sms(contact, body)
+
+
+class ContactCentreCampaignLeftOut(models.Model):
+    _name = 'contact.centre.campaign.left.out'
+    _description = 'Contact left out of a campaign'
+    _order = 'id'
+
+    campaign_id = fields.Many2one('contact.centre.campaign', 'Campaign', required=True, ondelete='cascade', index=True)
+    contact_id = fields.Many2one('contact.centre.contact', 'Contact', required=True, ondelete='cascade', index=True)
+    reason = fields.Selection([
+        ('opted_out', 'Asked us to stop'),
+        ('no_consent', 'No consent on record'),
+    ], 'Why', required=True)

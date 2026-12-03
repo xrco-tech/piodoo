@@ -17,6 +17,7 @@ ACTIONS = {'start': 'action_start', 'done': 'action_done', 'cancel': 'action_can
 # Which actions make sense from which state.
 ALLOWED = {'draft': ('start', 'cancel'), 'running': ('done', 'cancel'), 'done': ('reset',), 'cancelled': ('reset',)}
 SENT = ('sent', 'delivered', 'read')
+DAYS = ('Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday')
 
 
 class ContactCentreWorkspace(models.AbstractModel):
@@ -48,6 +49,44 @@ class ContactCentreWorkspace(models.AbstractModel):
             'contacts': len(campaign.contact_ids),
             'at': fields.Datetime.to_string(campaign.date_start) if campaign.date_start else False,
         }
+
+    @api.model
+    def _campaign_person(self, contact, **extra):
+        return dict({
+            'id': contact.id,
+            'name': contact.name or contact.phone_number or _("Unknown"),
+            'phone': contact.phone_number or contact.email or '',
+            'initials': self._initials(contact.name),
+            'status': '', 'status_label': '', 'failure': '', 'left_out': False,
+        }, **extra)
+
+    @api.model
+    def _left_out_labels(self):
+        return {'opted_out': _("Left out: asked to stop"), 'no_consent': _("Left out: no consent")}
+
+    @api.model
+    def _campaign_waiting(self, campaign):
+        """Why a running marketing campaign is not sending right now, and when it carries on."""
+        if campaign.state != 'running' or campaign.campaign_type != 'outbound' or campaign._may_send_now():
+            return ''
+        opening = campaign._next_marketing_opening()
+        text = _("Waiting. Marketing messages only go out Monday to Friday 08:00 to 20:00 and Saturday 09:00 to 13:00, "
+                 "never on a Sunday or a public holiday.")
+        if opening:
+            text += ' ' + _("Sending carries on %(day)s at %(time)s.", day=DAYS[opening.weekday()], time=opening.strftime('%H:%M'))
+        return text
+
+    @api.model
+    def _campaign_check(self, campaign):
+        """Before a draft is started: how many on the list will get it, and how many will be left out."""
+        counts = {'opted_out': 0, 'no_consent': 0}
+        for contact in campaign.contact_ids:
+            reason = campaign._left_out_reason(contact)
+            if reason:
+                counts[reason] += 1
+        total = len(campaign.contact_ids)
+        left = counts['opted_out'] + counts['no_consent']
+        return {'total': total, 'ok': total - left, 'left': left, 'no_consent': counts['no_consent'], 'opted_out': counts['opted_out']}
 
     @api.model
     def _campaign_labels(self):
@@ -109,18 +148,20 @@ class ContactCentreWorkspace(models.AbstractModel):
             """, [campaign.id, tuple(contacts.ids)])
             latest = {contact_id: (status, reason) for contact_id, status, reason in self.env.cr.fetchall()}
         status_labels = self._labels('contact.centre.message', 'status')
+        draft = row['state'] == 'draft'
+        why = self._left_out_labels()
+        # Who the send left out; on a draft, who it would leave out as things stand.
+        LeftOut = self.env['contact.centre.campaign.left.out']
+        left = {} if draft or not outbound else {
+            line.contact_id.id: line.reason for line in LeftOut.search([('campaign_id', '=', campaign.id), ('contact_id', 'in', contacts.ids)])}
         people = []
         for contact in contacts:
             status, reason = latest.get(contact.id, (False, ''))
-            people.append({
-                'id': contact.id,
-                'name': contact.name or contact.phone_number or _("Unknown"),
-                'phone': contact.phone_number or contact.email or '',
-                'initials': self._initials(contact.name),
-                'status': status or '',
-                'status_label': status_labels.get(status, '') if status else '',
-                'failure': reason or '',
-            })
+            out = (campaign._left_out_reason(contact) if draft else left.get(contact.id)) if outbound and not status else False
+            people.append(self._campaign_person(
+                contact, status=status or '', status_label=status_labels.get(status, '') if status else '',
+                failure=reason or '', left_out=out or False, left_out_label=why.get(out, '') if out else ''))
+        left_total = campaign.left_out_count if outbound and not draft else 0
 
         log = Message.search([('campaign_id', '=', campaign.id)], order='message_timestamp desc, id desc', limit=8)
         triggers = self._labels('contact.centre.automation', 'trigger_type')
@@ -129,6 +170,14 @@ class ContactCentreWorkspace(models.AbstractModel):
         row.update({
             'description': campaign.description or '',
             'outbound': outbound,
+            'purpose': campaign.purpose if outbound else False,
+            'purpose_label': self._labels('contact.centre.campaign', 'purpose').get(campaign.purpose, '') if outbound else '',
+            'can_set_purpose': bool(outbound and draft and self.env.user.has_group(MANAGER)),
+            'adds_stop_line': bool(outbound and template and campaign.channel != 'email'
+                                   and campaign._campaign_body('sms') != (template.body_text or '')),
+            'waiting': self._campaign_waiting(campaign),
+            'check': self._campaign_check(campaign) if outbound and draft and campaign.contact_ids else False,
+            'left_out': {'count': left_total, 'words': campaign.left_out_words or ''} if left_total else False,
             'template': {'name': template.name, 'body': template.body_text or ''} if template else False,
             'script': campaign.script_id.name or '',
             'voice_script': campaign.voice_chatbot_id.name or '',
@@ -139,7 +188,7 @@ class ContactCentreWorkspace(models.AbstractModel):
                 {'label': _("Sent"), 'value': sent},
                 {'label': _("Delivered"), 'value': delivered},
                 {'label': _("Failed"), 'value': by_status.get('failed', 0), 'bad': bool(by_status.get('failed'))},
-            ] if outbound else [
+            ] + ([{'label': _("Left out"), 'value': left_total}] if left_total else []) if outbound else [
                 {'label': _("Contacts"), 'value': len(campaign.contact_ids)},
                 {'label': _("Messages"), 'value': total_messages},
             ],
@@ -169,6 +218,38 @@ class ContactCentreWorkspace(models.AbstractModel):
             'actions': list(ALLOWED.get(row['state'], ())) if can_manage else [],
         })
         return row
+
+    @api.model
+    def ws_campaign_left_out(self, campaign_id, limit=200):
+        """Who is left out of a campaign and why: as sent, or on a draft as things stand now."""
+        self._agent()
+        campaign = self._campaign(campaign_id)
+        why = self._left_out_labels()
+        if (campaign.state or 'draft') == 'draft':
+            pairs = [(contact, campaign._left_out_reason(contact)) for contact in campaign.contact_ids]
+            pairs = [(contact, reason) for contact, reason in pairs if reason]
+        else:
+            lines = self.env['contact.centre.campaign.left.out'].search([('campaign_id', '=', campaign.id)])
+            pairs = [(line.contact_id, line.reason) for line in lines]
+        return {
+            'people': [self._campaign_person(contact, left_out=reason, left_out_label=why.get(reason, ''))
+                       for contact, reason in pairs[:int(limit)]],
+            'more': max(len(pairs) - int(limit), 0),
+        }
+
+    @api.model
+    def ws_campaign_set_purpose(self, campaign_id, purpose):
+        """Marketing or service message: a manager's choice, while the campaign is still a draft."""
+        self._agent()
+        if not self.env.user.has_group(MANAGER):
+            raise AccessError(_("Only Contact Centre managers can change a campaign."))
+        campaign = self._campaign(campaign_id)
+        if (campaign.state or 'draft') != 'draft' or campaign.campaign_type != 'outbound':
+            raise UserError(_("The purpose can only be changed while the campaign is a draft."))
+        if purpose not in dict(campaign._fields['purpose'].selection):
+            raise UserError(_("Choose Marketing or Service message."))
+        campaign.purpose = purpose
+        return self.ws_campaign(campaign.id)
 
     @api.model
     def ws_campaign_action(self, campaign_id, action):
