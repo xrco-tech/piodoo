@@ -128,9 +128,23 @@ class TestCampaignCompliance(TransactionCase):
         self.assertEqual((campaign.left_out, campaign.send_progress, campaign.state), ({'no_consent': 2}, 2, 'running'))
         self._run(campaign)
         self.assertEqual((campaign.left_out, campaign.state), ({'no_consent': 4}, 'done'))
+        LeftOut = self.env['contact.centre.campaign.left.out']
+        self.assertEqual(LeftOut.search([('campaign_id', '=', campaign.id)]).mapped('contact_id'), people)
         campaign.action_reset_draft()
         campaign.action_start()
         self.assertFalse(campaign.left_out)
+        self.assertFalse(LeftOut.search([('campaign_id', '=', campaign.id)]))
+
+    def test_next_opening(self):
+        at = lambda *a: datetime(*a)
+        nxt = compliance.next_marketing_opening
+        # Wednesday 14 July 2027, mid-morning: now.
+        self.assertEqual(nxt(at(2027, 7, 14, 10, 30)), at(2027, 7, 14, 10, 30))
+        # Friday evening: Saturday 09:00. Saturday afternoon: Monday 08:00.
+        self.assertEqual(nxt(at(2027, 7, 16, 21, 15)), at(2027, 7, 17, 9, 0))
+        self.assertEqual(nxt(at(2027, 7, 17, 13, 5)), at(2027, 7, 19, 8, 0))
+        # Tuesday 15 June 2027 after hours: the 16th is a holiday, so Thursday 08:00.
+        self.assertEqual(nxt(at(2027, 6, 15, 20, 0)), at(2027, 6, 17, 8, 0))
 
     def test_marketing_text_says_how_to_opt_out(self):
         thabo = self._contact('Zzq Thabo', '27990001020', marketing_consent='given')

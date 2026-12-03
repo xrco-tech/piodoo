@@ -55,6 +55,8 @@
                         <span class="o_ccw_prev">
                             <em t-esc="line(row)"/>
                             <span t-if="row.tags.length" class="o_ccw_tag plain" t-esc="row.tags.length > 1 ? row.tags[0] + ' +' + (row.tags.length - 1) : row.tags[0]"/>
+                            <t t-set="ctag" t-value="consentTag(row)"/>
+                            <span class="o_ccw_tag" t-att-class="ctag.cls" t-esc="ctag.label"/>
                         </span>
                     </span>
                 </button>
@@ -94,6 +96,8 @@
                 </div>
 
                 <div class="o_ccw_calldetail">
+                    <div t-if="contact.consent.stopped" class="o_ccw_banner bad">Asked us to stop: no campaign sends to this person. You can still reply when they message you.</div>
+                    <div t-elif="contact.consent.value === 'none'" class="o_ccw_banner warn">No consent on record: marketing campaigns leave this person out. Service messages still reach them.</div>
                     <t t-if="state.form" t-call="contact_centre_workspace.ContactForm"/>
                     <div t-else="" class="o_ccw_card o_ccw_csec">
                         <div class="o_ccw_shead">
@@ -138,6 +142,64 @@
         <aside t-if="state.contact and state.infoOpen and !state.adding" class="o_ccw_card o_ccw_info">
             <t t-set="contact" t-value="state.contact"/>
             <button type="button" class="o_ccw_ib o_ccw_back" aria-label="Back to the contact" t-on-click="showContact"><i class="fa fa-chevron-left"/></button>
+            <t t-set="consent" t-value="contact.consent"/>
+            <div t-if="state.consentForm" class="o_ccw_form o_ccw_consent">
+                <h5>Marketing consent</h5>
+                <label>Consent
+                    <select name="value" class="o_ccw_select" t-on-change="onConsentField">
+                        <option value="given" t-att-selected="state.consentForm.value === 'given'">They agreed</option>
+                        <option value="customer" t-att-selected="state.consentForm.value === 'customer'">Existing customer</option>
+                        <option value="none" t-att-selected="state.consentForm.value === 'none'">No record</option>
+                    </select>
+                </label>
+                <label t-if="state.consentForm.value !== 'none'">How we know
+                    <input type="text" name="note" autocomplete="off" placeholder="For example: said yes on a call"
+                           t-att-value="state.consentForm.note" t-on-input="onConsentField"/>
+                </label>
+                <p t-if="state.consentForm.error" class="o_ccw_bad" t-esc="state.consentForm.error"/>
+                <p t-elif="state.consentForm.value !== 'none'" class="o_ccw_muted">Today's date is saved with it.</p>
+                <div class="o_ccw_formacts">
+                    <button type="button" class="o_ccw_primary" t-att-disabled="state.consentForm.saving" t-on-click="saveConsent">
+                        <t t-if="state.consentForm.saving">Saving…</t><t t-else="">Save</t>
+                    </button>
+                    <button type="button" class="o_ccw_plainbtn" t-on-click="cancelConsent">Cancel</button>
+                </div>
+            </div>
+            <div t-else="" class="o_ccw_consent">
+                <div class="o_ccw_shead">
+                    <h5>Marketing consent</h5>
+                    <button type="button" class="o_ccw_link" t-on-click="editConsent"><t t-if="consent.value === 'none'">Record</t><t t-else="">Change</t></button>
+                </div>
+                <span class="o_ccw_tag" t-att-class="consent.value === 'none' ? 'warn' : 'ok'" t-esc="consent.label"/>
+                <p t-if="consent.date" class="o_ccw_muted">Recorded <t t-esc="day(consent.date)"/></p>
+                <p t-if="consent.note" class="o_ccw_muted">How we know: <t t-esc="consent.note"/></p>
+            </div>
+            <div class="o_ccw_consent">
+                <h5>Opt-out</h5>
+                <t t-if="consent.stopped">
+                    <span class="o_ccw_tag bad">Asked us to stop</span>
+                    <p t-if="consent.stopped_how" class="o_ccw_muted" t-esc="consent.stopped_how"/>
+                    <p t-if="consent.stopped_at" class="o_ccw_muted" t-esc="full(consent.stopped_at)"/>
+                </t>
+                <p t-else="" class="o_ccw_muted">Has not asked us to stop.</p>
+                <t t-if="state.stopAsk">
+                    <p class="o_ccw_confirm">
+                        <t t-if="state.stopAsk === 'stop'">No campaign will send to this person. Mark them as asked to stop?</t>
+                        <t t-else="">Only lift this when the person asks. Campaigns will be able to send to them again. Lift it?</t>
+                    </p>
+                    <button type="button" t-att-class="state.stopAsk === 'stop' ? 'o_ccw_wide danger' : 'o_ccw_wide'" t-on-click="setStopped">
+                        <t t-if="state.stopAsk === 'stop'">Yes, mark as asked to stop</t><t t-else="">Yes, lift the opt-out</t>
+                    </button>
+                    <button type="button" class="o_ccw_wide" t-on-click="() => this.askStop(false)">Go back</button>
+                </t>
+                <button t-elif="!consent.stopped" type="button" class="o_ccw_wide danger" t-on-click="() => this.askStop('stop')">Mark as asked to stop</button>
+                <t t-elif="consent.can_lift">
+                    <button type="button" class="o_ccw_wide" t-on-click="() => this.askStop('lift')">Lift the opt-out</button>
+                    <p class="o_ccw_muted">It also lifts when they send START.</p>
+                </t>
+                <p t-else="" class="o_ccw_muted">Only a manager can lift this. It also lifts when they send START.</p>
+                <p t-if="state.stopError" class="o_ccw_bad" t-esc="state.stopError"/>
+            </div>
             <div>
                 <h5>Tags</h5>
                 <div t-if="state.tags.length" class="o_ccw_pills">

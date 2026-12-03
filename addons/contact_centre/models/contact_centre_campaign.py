@@ -154,8 +154,8 @@ class ContactCentreCampaign(models.Model):
             'date_start': fields.Datetime.now(),
             'send_progress': 0,
             'send_last_batch_at': False,
-            'left_out': False,
         })
+        self._clear_left_out()
 
     def action_done(self):
         self.write({'state': 'done', 'date_end': fields.Datetime.now()})
@@ -319,12 +319,14 @@ class ContactCentreCampaign(models.Model):
         batch = contacts[start_idx:end_idx]
         sent_in_batch = 0
         left_out = {}
+        left_out_people = []
         waited = False
 
         for contact in batch:
             reason = self._left_out_reason(contact)
             if reason:
                 left_out[reason] = left_out.get(reason, 0) + 1
+                left_out_people.append((contact, reason))
                 sent_in_batch += 1
                 continue
             if waited and self.throttle_delay > 0:
@@ -343,7 +345,7 @@ class ContactCentreCampaign(models.Model):
             sent_in_batch += 1
 
         new_progress = start_idx + sent_in_batch
-        self._count_left_out(left_out)
+        self._count_left_out(left_out, left_out_people)
         self.write({
             'send_progress': new_progress,
             'send_last_batch_at': fields.Datetime.now(),

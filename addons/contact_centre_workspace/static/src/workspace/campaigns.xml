@@ -51,6 +51,7 @@
                         <span class="o_ccw_av o_ccw_sys"><i t-attf-class="fa {{icon(campaign.channel)}}"/></span>
                         <b t-esc="campaign.name"/>
                         <span class="o_ccw_tag" t-att-class="stateClass(campaign.state)" t-esc="campaign.state_label"/>
+                        <span t-if="campaign.purpose" class="o_ccw_tag" t-att-class="campaign.purpose === 'marketing' ? 'warn' : 'plain'" t-esc="campaign.purpose_label"/>
                     </div>
                     <div class="o_ccw_acts">
                         <button type="button" class="o_ccw_tpl" title="Conversations with this campaign's contacts" aria-label="Conversations" t-on-click="openInbox"><i class="fa fa-comments-o"/> <span>Conversations</span></button>
@@ -60,7 +61,24 @@
                 </div>
 
                 <div class="o_ccw_calldetail">
-                    <div class="o_ccw_stats" t-att-class="{ two: campaign.stats.length === 2 }">
+                    <div t-if="campaign.waiting" class="o_ccw_banner warn" t-esc="campaign.waiting"/>
+
+                    <div t-if="campaign.check" class="o_ccw_card o_ccw_csec">
+                        <h5>Before you start</h5>
+                        <div class="o_ccw_stats">
+                            <div class="o_ccw_card"><b t-esc="campaign.check.total"/><span>On the list</span></div>
+                            <div class="o_ccw_card"><b t-esc="campaign.check.ok"/><span>Will get it</span></div>
+                            <div class="o_ccw_card" t-att-class="{ bad: campaign.check.no_consent }"><b t-esc="campaign.check.no_consent"/><span>No consent</span></div>
+                            <div class="o_ccw_card" t-att-class="{ bad: campaign.check.opted_out }"><b t-esc="campaign.check.opted_out"/><span>Asked to stop</span></div>
+                        </div>
+                        <span t-if="campaign.check.left" class="o_ccw_muted">
+                            <t t-if="campaign.check.left === 1">1 person will be left out. </t><t t-else=""><t t-esc="campaign.check.left"/> people will be left out. </t>
+                            <button t-if="!state.leftOut" type="button" class="o_ccw_link inline" t-on-click="seeLeftOut">See who</button>
+                        </span>
+                        <span t-else="" class="o_ccw_muted">Nobody on the list will be left out.</span>
+                    </div>
+
+                    <div class="o_ccw_stats" t-att-class="{ two: campaign.stats.length === 2, five: campaign.stats.length === 5 }">
                         <div t-foreach="campaign.stats" t-as="stat" t-key="stat.label" class="o_ccw_card" t-att-class="{ bad: stat.bad }">
                             <b t-esc="stat.value"/><span t-esc="stat.label"/>
                         </div>
@@ -79,6 +97,11 @@
                         <span class="o_ccw_muted">Replied counts contacts who wrote back within <t t-esc="campaign.cost.reply_days"/> days of their campaign message. <t t-esc="campaign.cost.note"/></span>
                     </div>
 
+                    <span t-if="campaign.left_out" class="o_ccw_muted">
+                        Left out: <t t-esc="campaign.left_out.words"/>.
+                        <button t-if="!state.leftOut" type="button" class="o_ccw_link inline" t-on-click="seeLeftOut">See who</button>
+                    </span>
+
                     <div t-if="campaign.progress" class="o_ccw_card o_ccw_csec">
                         <div class="o_ccw_shead">
                             <h5>Sending</h5>
@@ -96,19 +119,26 @@
                                 <span t-if="campaign.template" class="o_ccw_muted" t-esc="campaign.template.name"/>
                             </div>
                             <div t-if="campaign.template" class="o_ccw_suggest" t-esc="campaign.template.body"/>
+                            <span t-if="campaign.adds_stop_line" class="o_ccw_muted">"Reply STOP to opt out." is added to the message on WhatsApp and SMS.</span>
                             <p t-else="" class="o_ccw_bad">No template chosen yet. The campaign cannot start without one.</p>
                         </t>
                         <p t-if="campaign.description" class="o_ccw_ctext" t-esc="campaign.description"/>
                     </div>
 
                     <div class="o_ccw_card o_ccw_csec">
-                        <div class="o_ccw_shead">
+                        <div t-if="state.leftOut" class="o_ccw_shead">
+                            <h5>Left out</h5>
+                            <button type="button" class="o_ccw_link" t-on-click="seeEveryone">Show everyone</button>
+                        </div>
+                        <div t-else="" class="o_ccw_shead">
                             <h5>Contacts</h5>
                             <span t-if="campaign.people_more > 0" class="o_ccw_muted">First <t t-esc="campaign.people.length"/> shown, <t t-esc="campaign.people_more"/> more</span>
                         </div>
+                        <p t-if="state.leftOut and state.leftOut.more" class="o_ccw_muted">First <t t-esc="state.leftOut.people.length"/> shown, <t t-esc="state.leftOut.more"/> more.</p>
+                        <p t-if="state.leftOut and !state.leftOut.people.length" class="o_ccw_muted">Nobody is left out.</p>
                         <p t-if="!campaign.people.length" class="o_ccw_muted">No contacts in this campaign yet.</p>
                         <div class="o_ccw_chist">
-                            <button t-foreach="campaign.people" t-as="person" t-key="person.id" type="button" class="o_ccw_row"
+                            <button t-foreach="people" t-as="person" t-key="person.id" type="button" class="o_ccw_row"
                                     title="Open the conversation" t-on-click="() => props.openConversation(person.id)">
                                 <span class="o_ccw_av" t-esc="person.initials"/>
                                 <span class="o_ccw_rt">
@@ -116,7 +146,10 @@
                                     <span class="o_ccw_prev">
                                         <em><t t-if="person.failure" t-esc="person.failure"/><t t-else="" t-esc="person.phone"/></em>
                                         <span t-if="person.status" class="o_ccw_tag" t-att-class="statusClass(person.status)" t-esc="person.status_label"/>
-                                        <span t-elif="campaign.outbound and campaign.state !== 'draft'" class="o_ccw_tag plain">Not sent</span>
+                                        <span t-elif="person.left_out" class="o_ccw_tag" t-att-class="person.left_out === 'opted_out' ? 'bad' : 'warn'" t-esc="person.left_out_label"/>
+                                        <span t-elif="campaign.outbound and campaign.state === 'draft'" class="o_ccw_tag ok">Will get it</span>
+                                        <span t-elif="campaign.outbound and campaign.state === 'running'" class="o_ccw_tag plain">Still to go</span>
+                                        <span t-elif="campaign.outbound" class="o_ccw_tag plain">Not sent</span>
                                     </span>
                                 </span>
                             </button>
@@ -158,6 +191,21 @@
                 <p t-if="state.error" class="o_ccw_bad" t-esc="state.error"/>
             </div>
             <p t-elif="!campaign.can_manage" class="o_ccw_muted">Only managers can start or stop a campaign.</p>
+
+            <div t-if="campaign.purpose" class="o_ccw_form o_ccw_consent">
+                <h5>Purpose</h5>
+                <label t-if="campaign.can_set_purpose">Marketing or service message
+                    <select class="o_ccw_select" t-on-change="setPurpose">
+                        <option value="marketing" t-att-selected="campaign.purpose === 'marketing'">Marketing</option>
+                        <option value="service" t-att-selected="campaign.purpose === 'service'">Service message</option>
+                    </select>
+                </label>
+                <span t-else="" t-esc="campaign.purpose_label"/>
+                <p t-if="campaign.purpose === 'marketing'" class="o_ccw_muted">Only goes to people with consent on record, Monday to Friday 08:00 to 20:00 and Saturday 09:00 to 13:00.</p>
+                <p t-else="" class="o_ccw_muted">For something the person needs to know about what they already have with us. Not held back for consent or hours.</p>
+                <p class="o_ccw_muted">Nobody who asked us to stop gets it.</p>
+                <p t-if="!campaign.can_set_purpose and campaign.can_manage and campaign.state !== 'draft'" class="o_ccw_muted">Can only be changed while the campaign is a draft.</p>
+            </div>
 
             <div>
                 <h5>Set-up</h5>

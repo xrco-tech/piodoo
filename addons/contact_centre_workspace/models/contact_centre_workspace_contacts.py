@@ -10,11 +10,13 @@ import re
 from datetime import timedelta
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.exceptions import AccessError, UserError
 
 from .contact_centre_workspace import COLOURS
 
 EDITABLE = ('name', 'phone_number', 'email')
+MANAGER = 'contact_centre.group_contact_centre_manager'
+CONSENT = ('none', 'given', 'customer')
 
 
 class ContactCentreWorkspace(models.AbstractModel):
@@ -34,6 +36,12 @@ class ContactCentreWorkspace(models.AbstractModel):
             domain.append(('last_contact_date', '=', False))
         elif pill == 'campaign':
             domain.append(('campaign_ids.state', '=', 'running'))
+        elif pill == 'consent':
+            domain.append(('marketing_consent', '!=', 'none'))
+        elif pill == 'no_consent':
+            domain.append(('marketing_consent', '=', 'none'))
+        elif pill == 'stopped':
+            domain.append(('opted_out', '=', True))
         if tag_id:
             domain.append(('tag_ids', 'in', [int(tag_id)]))
         term = (search or '').strip()
@@ -78,6 +86,8 @@ class ContactCentreWorkspace(models.AbstractModel):
             'tags': contact.tag_ids.mapped('name'),
             'initials': self._initials(contact.name),
             'colour': COLOURS[contact.id % len(COLOURS)],
+            'consent': contact.marketing_consent or 'none',
+            'stopped': contact.opted_out,
         } for contact in contacts]
         return {'rows': rows, 'total': total, 'more': total > int(offset) + len(rows)}
 
@@ -113,6 +123,7 @@ class ContactCentreWorkspace(models.AbstractModel):
             'state': contact.state or 'open',
             'waiting': waiting,
             'tag_ids': contact.tag_ids.ids,
+            'consent': self._contact_consent(contact),
             'campaigns': [{
                 'id': campaign.id, 'name': campaign.name,
                 'channel': channels.get(campaign.channel, campaign.channel or ''),
@@ -134,6 +145,55 @@ class ContactCentreWorkspace(models.AbstractModel):
                 'failed': m.status == 'failed',
             } for m in messages],
         }
+
+    @api.model
+    def _contact_consent(self, contact):
+        """Marketing consent and opt-out, as the contact card shows them."""
+        labels = dict(contact._fields['marketing_consent']._description_selection(self.env))
+        value = contact.marketing_consent or 'none'
+        return {
+            'value': value,
+            'label': labels.get(value, ''),
+            'date': fields.Date.to_string(contact.marketing_consent_date) if value != 'none' and contact.marketing_consent_date else False,
+            'note': contact.marketing_consent_note or '' if value != 'none' else '',
+            'stopped': contact.opted_out,
+            'stopped_at': fields.Datetime.to_string(contact.opted_out_at) if contact.opted_out and contact.opted_out_at else False,
+            'stopped_how': contact.opted_out_how or '' if contact.opted_out else '',
+            # Anyone may record that a person asked us to stop; only a manager may undo it.
+            'can_lift': self.env.user.has_group(MANAGER),
+        }
+
+    # ── Consent and opt-out ──────────────────────────────────────────────
+    @api.model
+    def ws_contact_set_consent(self, contact_id, consent, note=''):
+        """Record marketing consent, or take the record away. Today's date is kept with it."""
+        self._agent()
+        contact = self._contact(contact_id)
+        if consent not in CONSENT:
+            raise UserError(_("Choose what kind of consent this is."))
+        note = ' '.join((note or '').split())
+        if consent == 'none':
+            contact.write({'marketing_consent': 'none', 'marketing_consent_date': False, 'marketing_consent_note': False})
+        else:
+            if not note:
+                raise UserError(_("Say how we know: where or when the person agreed."))
+            contact.write({'marketing_consent': consent, 'marketing_consent_date': fields.Date.context_today(self),
+                           'marketing_consent_note': note})
+        return self._contact_consent(contact)
+
+    @api.model
+    def ws_contact_set_stopped(self, contact_id, stopped):
+        """Record that a person asked us to stop, or (managers only) lift it again."""
+        self._agent()
+        contact = self._contact(contact_id)
+        if stopped:
+            if not contact.opted_out:
+                contact.write({'opted_out': True, 'opted_out_how': _("Marked by %s", self.env.user.name)})
+        elif contact.opted_out:
+            if not self.env.user.has_group(MANAGER):
+                raise AccessError(_("Only a manager can lift an opt-out."))
+            contact.write({'opted_out': False})
+        return self._contact_consent(contact)
 
     # ── Changing a contact ───────────────────────────────────────────────
     @api.model
