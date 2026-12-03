@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Goals',
-    'version': '18.0.1.3.0',
+    'version': '18.0.1.4.0',
     'category': 'Communications',
     'summary': 'What a set of campaigns is meant to achieve: counts with targets, tracked over the goal\'s own dates',
     'description': """
@@ -30,6 +30,12 @@ A goal says what one or more campaigns are meant to achieve, and by when.
   what it comes to, and it joins the goal only when the manager adds it.
   After that it is a plain database count like the rest. When something
   cannot be counted this way, it says so.
+- A draft campaign's audience can be described in the manager's own words
+  too. AI turns the words into filters over the approved list of people
+  (candidates and contacts), the screen shows how that was read, how many
+  people match, the first few and who is left out, and they join the
+  campaign only when the manager says so. The database makes the list;
+  the AI never sees a name or a number.
 - A goal has a report to download: target against result for each count, how
   many of the people counted the campaigns had reached first (information
   only), and what the campaigns cost for people who may see billing.
@@ -42,6 +48,7 @@ A goal says what one or more campaigns are meant to achieve, and by when.
         'data/ir_cron.xml',
         'views/comm_goal_views.xml',
         'views/comm_goal_describe_views.xml',
+        'views/comm_goal_audience_views.xml',
         'report/comm_goal_report.xml',
     ],
     'assets': {

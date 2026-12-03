@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_comm_goal_audience_form" model="ir.ui.view">
+        <field name="name">comm.goal.audience.form</field>
+        <field name="model">comm.goal.audience</field>
+        <field name="arch" type="xml">
+            <form string="Describe the audience">
+                <field name="state" invisible="1"/>
+                <field name="campaign_id" invisible="1"/>
+                <field name="to_add" invisible="1"/>
+                <group invisible="state != 'ask'">
+                    <field name="ask" nolabel="1" colspan="2"
+                           placeholder="e.g. People in Gauteng who registered in the last three months but have no CV yet"/>
+                    <div class="text-muted" colspan="2">
+                        Say in your own words who this campaign should go to. AI turns your words into filters once, now.
+                        You will see how it read them, how many people match and who is left out before anyone is added.
+                        It can pick from candidates and Contact Centre contacts.
+                    </div>
+                </group>
+                <group invisible="state != 'ready'">
+                    <field name="ask" string="You asked for" readonly="1"/>
+                    <field name="summary"/>
+                    <field name="found"/>
+                    <field name="sample" invisible="not sample"/>
+                    <field name="left_out" invisible="not left_out"/>
+                    <field name="adding"/>
+                    <field name="note" invisible="not note"/>
+                    <div class="text-muted" colspan="2">
+                        Read "How that was read" before you add them: that is exactly who the system picked, as things
+                        stand today. People who match later are not added. You can still add or remove people by hand
+                        afterwards. If it is not who you meant, change the words and try again.
+                    </div>
+                </group>
+                <group invisible="state != 'cannot'">
+                    <field name="ask" string="You asked for" readonly="1"/>
+                    <field name="reason" string="People cannot be picked this way"/>
+                </group>
+                <footer>
+                    <button name="action_find" type="object" string="Find people" class="btn-primary"
+                            invisible="state != 'ask'"/>
+                    <button name="action_use" type="object" string="Add these people" class="btn-primary"
+                            invisible="state != 'ready' or to_add == 0"/>
+                    <button name="action_again" type="object" string="Change the words"
+                            invisible="state == 'ask'"/>
+                    <button special="cancel" string="Close"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>
