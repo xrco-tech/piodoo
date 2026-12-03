@@ -25,6 +25,8 @@
                 <header>
                     <button name="action_report" type="object" string="Download report" class="btn-primary"
                             invisible="not id"/>
+                    <button name="action_describe" type="object" string="Describe a count"
+                            invisible="not id" groups="contact_centre.group_contact_centre_manager"/>
                 </header>
                 <sheet>
                     <widget name="web_ribbon" title="Archived" bg_color="text-bg-danger" invisible="active"/>
@@ -66,7 +68,8 @@
                                            decoration-muted="standing in ('none', 'upcoming')"/>
                                     <field name="breakdown_label" optional="show"/>
                                     <field name="prediction_note" optional="hide"/>
-                                    <field name="hint" optional="hide"/>
+                                    <field name="hint" optional="show"/>
+                                    <field name="ask" optional="hide"/>
                                 </list>
                             </field>
                             <div class="text-muted">
@@ -75,6 +78,8 @@
                                 A line is on pace when its share of the target matches the time used.
                                 The prediction is the average of the same count over the three periods of the same length
                                 before the goal; it is worked out when the line is added and kept to compare with the result.
+                                Something that is not on the list can be added with "Describe a count" at the top:
+                                you say it in your own words, see what was understood, and add it if it is right.
                             </div>
                         </page>
                         <page string="Notes" name="notes">

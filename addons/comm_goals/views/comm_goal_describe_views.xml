@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_comm_goal_describe_form" model="ir.ui.view">
+        <field name="name">comm.goal.describe.form</field>
+        <field name="model">comm.goal.describe</field>
+        <field name="arch" type="xml">
+            <form string="Describe a count">
+                <field name="state" invisible="1"/>
+                <field name="goal_id" invisible="1"/>
+                <group invisible="state != 'ask'">
+                    <field name="ask" nolabel="1" colspan="2"
+                           placeholder="e.g. Candidates in Gauteng who joined and have built a CV"/>
+                    <div class="text-muted" colspan="2">
+                        Say in your own words what this goal should count. AI turns your words into a count once, now.
+                        You will see what it understood and what it comes to before anything is added.
+                        It can count candidates, interview bookings, callback requests, contacts and messages.
+                    </div>
+                </group>
+                <group invisible="state != 'ready'">
+                    <field name="ask" string="You asked for" readonly="1"/>
+                    <field name="summary"/>
+                    <field name="so_far"/>
+                    <field name="note" invisible="not note"/>
+                    <field name="name" required="state == 'ready'"/>
+                    <field name="target"/>
+                    <div class="text-muted" colspan="2">
+                        Read "What it will count" before you add it: that is exactly what the system will count,
+                        for everyone in the goal's period. If it is not what you meant, change the words and try again.
+                    </div>
+                </group>
+                <group invisible="state != 'cannot'">
+                    <field name="ask" string="You asked for" readonly="1"/>
+                    <field name="reason" string="This cannot be counted"/>
+                </group>
+                <footer>
+                    <button name="action_work_out" type="object" string="Work it out" class="btn-primary"
+                            invisible="state != 'ask'"/>
+                    <button name="action_add" type="object" string="Add to the goal" class="btn-primary"
+                            invisible="state != 'ready'"/>
+                    <button name="action_again" type="object" string="Change the words"
+                            invisible="state == 'ask'"/>
+                    <button special="cancel" string="Close"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+</odoo>

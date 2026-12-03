@@ -3,3 +3,4 @@ access_comm_goal_user,comm.goal.user,model_comm_goal,contact_centre.group_contac
 access_comm_goal_manager,comm.goal.manager,model_comm_goal,contact_centre.group_contact_centre_manager,1,1,1,1
 access_comm_goal_measure_user,comm.goal.measure.user,model_comm_goal_measure,contact_centre.group_contact_centre_user,1,0,0,0
 access_comm_goal_measure_manager,comm.goal.measure.manager,model_comm_goal_measure,contact_centre.group_contact_centre_manager,1,1,1,1
+access_comm_goal_describe_manager,comm.goal.describe.manager,model_comm_goal_describe,contact_centre.group_contact_centre_manager,1,1,1,1

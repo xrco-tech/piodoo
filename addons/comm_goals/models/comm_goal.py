@@ -171,6 +171,12 @@ class CommGoal(models.Model):
         return _("On the contact list of %s", campaign.name)
 
     # ── The report ───────────────────────────────────────────────────
+    def action_describe(self):
+        """Open the box where a count is described in the manager's own words."""
+        self.ensure_one()
+        return {'type': 'ir.actions.act_window', 'res_model': 'comm.goal.describe', 'view_mode': 'form',
+                'target': 'new', 'name': _("Describe a count"), 'context': {'default_goal_id': self.id}}
+
     def action_report(self):
         self.ensure_one()
         return self.env.ref('comm_goals.action_report_goal').report_action(self)
@@ -500,11 +506,14 @@ class CommGoalMeasure(models.Model):
                 or not all(name in self.env for name in entry['models']):
             return False
         start, end = goal._range_utc()
+        people = getattr(self.sudo(), entry['people'])(start, end)
+        if people is None:        # this line does not count people after all
+            return False
         reach = goal._reach()
         own = dict.fromkeys(reach, 0)
         first = dict.fromkeys(reach, 0)
         neither = 0
-        for phone, at in getattr(self.sudo(), entry['people'])(start, end):
+        for phone, at in people:
             digits = _digits(phone)
             hits = [cid for cid, people in reach.items()
                     if digits in people and (not people[digits] or people[digits] <= at)]
