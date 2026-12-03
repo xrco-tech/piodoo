@@ -4,7 +4,13 @@
     <t t-name="chat2work_workspace.AlertsSystray">
         <Dropdown t-if="state.agent" position="'bottom-end'" menuClass="'o_c2w_alerts'">
             <button type="button" class="o_c2w_alerts_btn" title="Chat2Work: people waiting" aria-label="Chat2Work: people waiting">
-                <i class="fa fa-lg fa-comments-o" role="img"/>
+                <!-- A person in a speech bubble: someone is waiting. Its own drawing,
+                     so it cannot be mistaken for the Discuss icon beside it. -->
+                <svg class="o_c2w_alerts_icon" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
+                    <path d="M6 3h12a3.500 3.500 0 0 1 3.500 3.500v8A3.500 3.500 0 0 1 18 18h-7l-4.500 4v-4H6a3.500 3.500 0 0 1-3.500-3.500v-8A3.500 3.500 0 0 1 6 3Z"/>
+                    <circle cx="12" cy="8.300" r="2.300"/>
+                    <path d="M7.800 14.800c.5-2 2.200-3.100 4.200-3.100s3.700 1.100 4.200 3.100"/>
+                </svg>
                 <span t-if="state.count" class="o_c2w_alerts_n badge rounded-pill" t-esc="badge"/>
                 <span t-if="state.budget.length" class="o_c2w_alerts_dot" title="Budget warning" aria-label="Budget warning"/>
             </button>
