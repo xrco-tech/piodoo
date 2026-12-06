@@ -101,7 +101,7 @@
         </head>
         <body>
             <header>
-                <img class="brand" src="/chat2work/static/src/img/chat2work_logo_navy.svg" alt="Chat2Work" width="124" height="50"/>
+                <img class="brand" src="/chat2work/static/src/img/chat2work_logo_navy.svg" alt="Chat2Work" width="131" height="50"/>
                 <h1 t-if="candidate">
                     <t t-if="first_name">Hi <t t-out="first_name"/>, let's</t><t t-else="">Let's</t> get your CV ready
                 </h1>
