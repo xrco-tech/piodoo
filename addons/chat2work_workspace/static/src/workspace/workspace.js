@@ -129,6 +129,7 @@ export class Chat2workWorkspace extends Component {
 
         this.state = useState({
             boot: null,
+            voiceBusy: false, // the voice note being typed out now
             counts: {},
             view: "inbox",
             pills: { inbox: "all", cand: "stages", jobs: "all", emp: "to_check", book: "upcoming", side: "all" },
@@ -292,6 +293,23 @@ export class Chat2workWorkspace extends Component {
             });
         }
         return items;
+    }
+
+    /** Type out a voice note. The answer is kept, so each note is sent once. */
+    async voiceText(voice) {
+        if (this.state.voiceBusy) {
+            return;
+        }
+        this.state.voiceBusy = voice.message;
+        try {
+            const card = await this.orm.call(WS, "ws_voice_text", [voice.message]);
+            const entry = (this.state.detail?.timeline || []).find((e) => e.voice && e.voice.message === voice.message);
+            if (card && entry) {
+                entry.voice = card;
+            }
+        } finally {
+            this.state.voiceBusy = false;
+        }
     }
 
     /**

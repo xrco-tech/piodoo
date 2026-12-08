@@ -121,6 +121,11 @@ class Chat2workCandidateUcx(models.Model):
                 for entry in entries:
                     source = WaMessage.search([('message_id', '=', entry['wa'])], limit=1) \
                         if entry.get('wa') else WaMessage
+                    # An incoming message a flow already put on the timeline is not added twice.
+                    if source and entry['dir'] == 'inbound' and self.env['comm.interaction'].sudo().search_count([
+                            ('source_model', '=', source._name), ('source_id', '=', source.id),
+                            ('conversation_id.partner_id', '=', conversation.partner_id.id)], limit=1):
+                        continue
                     vals_list.append({
                         'conversation_id': conversation.id,
                         'channel_id': channel.id,
@@ -134,7 +139,8 @@ class Chat2workCandidateUcx(models.Model):
                         'c2w_session': entry.get('session') or False,
                         'c2w_sender': sender if entry['dir'] == 'outbound' else False,
                     })
-                self.env['comm.interaction'].sudo().create(vals_list)
+                if vals_list:
+                    self.env['comm.interaction'].sudo().create(vals_list)
         except Exception:
             _logger.exception("chat2work_ucx: couldn't log %s activity for candidate %s", channel_code, self.id)
 

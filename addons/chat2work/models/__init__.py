@@ -10,3 +10,4 @@ from . import chat2work_cv_rebuild
 from . import chat2work_cv_followup
 from . import chat2work_cv_form
 from . import chat2work_menu
+from . import chat2work_voice

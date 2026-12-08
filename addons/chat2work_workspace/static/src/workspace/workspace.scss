@@ -529,6 +529,27 @@
         background: var(--c2w-accent-soft);
         overflow-wrap: anywhere;
     }
+    // A voice note typed out, under its bubble.
+    .o_c2w_voice {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 2px;
+        max-width: 520px;
+        margin-top: 4px;
+        p { margin: 0 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+        .o_c2w_vlabel { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--c2w-muted); }
+        .o_c2w_vnote { font-size: 12px; color: var(--c2w-muted); &.bad { color: var(--c2w-red); } }
+        .o_c2w_vbtn {
+            padding: 3px 10px;
+            border: 1px solid var(--c2w-line);
+            border-radius: 999px;
+            background: var(--c2w-card);
+            color: inherit;
+            font-size: 12.5px;
+            &:hover:not(:disabled) { border-color: var(--c2w-navy); }
+        }
+    }
     .o_c2w_bub {
         display: inline-block;
         max-width: 520px;
