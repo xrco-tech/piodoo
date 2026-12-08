@@ -51,7 +51,7 @@
                 <div class="o_c2w_pills" t-if="pills.length">
                     <button t-foreach="pills" t-as="p" t-key="p.id" type="button"
                             t-att-class="{ on: p.id === pill }" t-on-click="() => this.setPill(p.id)">
-                        <t t-esc="p.label"/><b t-if="p.count" t-esc="badge(p.count)"/>
+                        <t t-esc="p.label"/><b t-if="p.count or p.full" t-esc="p.full ? p.count : badge(p.count)"/>
                     </button>
                     <t t-if="state.view === 'cand' and pill === 'idc'">
                         <i class="o_c2w_brk"/>

@@ -43,9 +43,15 @@ class TestChat2workWorkspaceEmployers(TransactionCase):
         self.assertEqual(set(self._ids()), {self.big.id, self.small.id, self.twin.id})
         row = next(r for r in self.Ws.ws_employers(search='zze retail group'))
         self.assertEqual((row['jobs'], row['open'], row['state']), (2, 2, 'new'))
-        before = self.Ws.ws_counts()['employers']
+        counts = self.Ws.ws_counts()
+        before, pills = counts['employers'], counts['employer_pills']
+        self.assertEqual(pills['all'], pills['to_check'] + pills['verified'] + pills['invalid'])
         self.Ws.ws_employer_save(self.small.id, {}, 'verified')
-        self.assertEqual(self.Ws.ws_counts()['employers'], before - 1)
+        counts = self.Ws.ws_counts()
+        self.assertEqual(counts['employers'], before - 1)
+        # Each filter's count follows the employer from one filter to the other.
+        self.assertEqual(counts['employer_pills'], dict(
+            pills, to_check=pills['to_check'] - 1, verified=pills['verified'] + 1))
         self.assertNotIn(self.small.id, self._ids())
         self.assertEqual(self._ids(pill='verified'), [self.small.id])
         self.assertIn(self.small.id, self._ids(pill='all'))

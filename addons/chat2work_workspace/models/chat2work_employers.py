@@ -36,6 +36,9 @@ class Chat2workWorkspaceEmployers(models.AbstractModel):
         # Employers still to check that have at least one open job.
         counts['employers'] = self.env['chat2work.employer'].search_count(
             [('state', 'in', TO_CHECK), ('listing_ids.state', '=', 'open')])
+        # How many employers each filter above the list holds.
+        Employer = self.env['chat2work.employer']
+        counts['employer_pills'] = {pill: Employer.search_count(domain) for pill, domain in PILLS.items()}
         return counts
 
     def _employer(self, employer_id):
