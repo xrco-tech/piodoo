@@ -165,7 +165,15 @@ class Chat2workWorkspace(models.AbstractModel):
             'jobs': self.env['chat2work.listing'].search_count([('work_state', 'in', ('to_verify', 'to_review'))]),
             # The filters on the Candidates screen.
             'lists': {key: Candidate.search_count(self._list_domain(key)) for key in self._list_keys()},
+            # How many listings each filter on the Jobs screen holds.
+            'job_pills': self._job_pill_counts(),
         }
+        return counts
+
+    def _job_pill_counts(self):
+        by_state = dict(self.env['chat2work.listing']._read_group([], ['work_state'], ['__count']))
+        counts = {pill: by_state.get(pill, 0) for pill in ('to_verify', 'to_review', 'ready', 'closed')}
+        counts['all'] = sum(n for state, n in by_state.items() if state not in ('closed', 'rejected'))
         return counts
 
     # ── Conversations ────────────────────────────────────────────────────────
