@@ -246,17 +246,23 @@ class Chat2workCandidateCvForm(models.Model):
             data['%s_other' % name] = _clean(other, 200 if name == 'skills' else 100)
         return data
 
-    def _c2w_cv_form_message(self, flow, again=False):
+    def _c2w_cv_form_message(self, flow, again=False, heard=False):
         self.ensure_one()
         name = first_name(self.name) if self.name else ''
         hello = "Hi %s. " % name if name and not name.lstrip('+').isdigit() else ""
-        body = ("Change what you need to, then choose Create my CV again. We will send you the new one."
+        body = ("We filled this in from your voice note. Check it, fix anything we got wrong, then choose "
+                "Create my CV." if heard else
+                "Change what you need to, then choose Create my CV again. We will send you the new one."
                 if again else
                 "%sAnswer a few short questions here in WhatsApp and we will make your CV as a PDF. "
                 "It takes about 5 minutes and uses very little data." % hello)
+        if not again and not heard and self.env['chat2work.voice.text']._answers_on():
+            body += (" Rather talk? Send a voice note about your jobs, schooling and skills and we will "
+                     "fill it in for you.")
         return {'type': 'interactive', 'interactive': {
             'type': 'flow',
-            'header': {'type': 'text', 'text': "Change your CV" if again else "Build your CV here"},
+            'header': {'type': 'text', 'text': "Check your CV details" if heard else
+                       "Change your CV" if again else "Build your CV here"},
             'body': {'text': body},
             'footer': {'text': "Chat2Work never asks for money."},
             'action': {'name': 'flow', 'parameters': {
@@ -269,7 +275,7 @@ class Chat2workCandidateCvForm(models.Model):
             }},
         }}
 
-    def _c2w_send_cv_form(self, account=None, again=False):
+    def _c2w_send_cv_form(self, account=None, again=False, heard=False):
         """Send the form in the chat. Returns WhatsApp's answer, or False when
         the form is not published. Only works inside the 24-hour window."""
         self.ensure_one()
@@ -277,7 +283,7 @@ class Chat2workCandidateCvForm(models.Model):
         if not flow:
             return False
         res = self.env['whatsapp.message'].sudo().send_whatsapp_payload(
-            self.phone, self._c2w_cv_form_message(flow, again=again), account=account or flow.account_id or None,
+            self.phone, self._c2w_cv_form_message(flow, again=again, heard=heard), account=account or flow.account_id or None,
             log_body="Build my CV (form)", log_type='interactive')
         self._c2w_log_event('whatsapp', 'outbound', "Sent the Build my CV form.",
                             None if res.get('success') else 'failed', res.get('message_id'))
