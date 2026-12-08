@@ -223,6 +223,12 @@ class TestChat2workWorkspace(TransactionCase):
         self.assertEqual((len(first), len(rest)), (3, 2))
         self.assertFalse({r['id'] for r in first} & {r['id'] for r in rest})
         self.assertEqual(len(self.Ws.ws_listings('to_verify', '', 0, 5)), 5)
+        # Each filter above the list says how many listings it holds.
+        pills = self.Ws.ws_counts()['job_pills']
+        self.assertEqual((pills['to_verify'], pills['all'], pills['closed']), (5, 5, 0))
+        listing.state = 'closed'
+        pills = self.Ws.ws_counts()['job_pills']
+        self.assertEqual((pills['to_verify'], pills['all'], pills['closed']), (4, 4, 1))
 
         job = self.env['chat2work.job'].create({'name': 'Admin Clerk', 'location': 'Bellville'})
         slot = self.env['chat2work.interview.slot'].create(

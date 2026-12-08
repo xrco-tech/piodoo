@@ -249,9 +249,10 @@ export class Chat2workWorkspace extends Component {
         return this.view.pills
             .filter(([id]) => id !== "idc" || this.state.boot.can_id_check)
             .map(([id, label]) => {
-                // Employers show how many each filter holds, in full and even when it is none.
-                if (this.state.view === "emp") {
-                    return { id, label, count: (this.state.counts.employer_pills || {})[id] ?? 0, full: true };
+                // Employers and Jobs show how many each filter holds, in full and even when it is none.
+                const held = { emp: "employer_pills", jobs: "job_pills" }[this.state.view];
+                if (held) {
+                    return { id, label, count: (this.state.counts[held] || {})[id] ?? 0, full: true };
                 }
                 return {
                     id, label, count: id === "idc" ? lists.id_open : id === "unknown" ? this.state.counts.unknown : 0,
