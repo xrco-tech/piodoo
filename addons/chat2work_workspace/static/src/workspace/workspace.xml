@@ -979,6 +979,9 @@
                 </t>
                 <span class="o_c2w_vnote">Typed out by a machine, so it can be wrong. Check with the person before relying on it.</span>
             </t>
+            <t t-elif="m.voice.state === 'waiting'">
+                <span class="o_c2w_vnote"><i class="fa fa-clock-o"/> Being typed out for the job seeker's answer. Open the thread again in a minute.</span>
+            </t>
             <t t-elif="state.voiceBusy === m.voice.message">
                 <span class="o_c2w_vnote"><i class="fa fa-circle-o-notch fa-spin"/> Typing it out… this can take a minute.</span>
             </t>

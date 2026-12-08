@@ -409,6 +409,8 @@ class WhatsAppChatbotMessageChat2work(models.Model):
                     return
                 if wa_message.message_type == 'audio':
                     Session.wa_note_voice(wa_message)
+                    if Session.wa_take_voice(wa_message, value_data):
+                        return
                 if Session.wa_take_cv_form(webhook_message, value_data):
                     return
                 if Session.wa_handle(webhook_message, value_data):
