@@ -254,9 +254,12 @@ class WhatsAppMessage(models.Model):
             if not media_id:
                 return False
             
-            # Get access token
+            # The token of the number the message came in on. The settings
+            # token is only a fallback: it is not renewed when the account's is.
             IrConfigParameter = self.env['ir.config_parameter'].sudo()
-            access_token = IrConfigParameter.get_param('comm_whatsapp.access_token') or \
+            account = self.account_id.sudo() or self.env['comm.whatsapp.account'].sudo().get_default()
+            access_token = account.access_token or \
+                          IrConfigParameter.get_param('comm_whatsapp.access_token') or \
                           IrConfigParameter.get_param('comm_whatsapp.long_lived_token')
             
             if not access_token:

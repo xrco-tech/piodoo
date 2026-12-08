@@ -153,6 +153,7 @@ class Chat2workWorkspaceAlerts(models.AbstractModel):
             order='message_timestamp desc, id desc', limit=THREAD_LIMIT)
         incoming = messages.filtered('is_incoming')
         window = fields.Datetime.now() - timedelta(hours=WINDOW_HOURS)
+        voice = self._voice_cards(incoming.ids)
         return {
             'id': wa_id,
             'name': latest['name'],
@@ -170,6 +171,7 @@ class Chat2workWorkspaceAlerts(models.AbstractModel):
                 'at': _dt(m.message_timestamp),
                 'status': m.message_status or '',
                 'fail_reason': m.failure_reason or '',
+                'voice': voice.get(m.id) or False,
             } for m in reversed(messages)],
         }
 

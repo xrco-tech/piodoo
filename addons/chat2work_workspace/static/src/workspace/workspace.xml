@@ -242,6 +242,7 @@
                                         <t t-if="m.kind === 'out' and !m.failed"> · <t t-esc="m.status"/></t>
                                     </span>
                                     <div class="o_c2w_bub" t-esc="m.body"/>
+                                    <t t-if="m.voice" t-call="chat2work_workspace.VoiceText"/>
                                     <span t-if="m.failed" class="o_c2w_note">Not delivered.<t t-if="m.fail_reason"> <t t-esc="m.fail_reason"/></t></span>
                                 </div>
                             </div>
@@ -335,6 +336,7 @@
                                         <t t-if="m.kind === 'out' and !m.failed and m.status"> · <t t-esc="m.status"/></t>
                                     </span>
                                     <div class="o_c2w_bub" t-esc="m.body"/>
+                                    <t t-if="m.voice" t-call="chat2work_workspace.VoiceText"/>
                                     <span t-if="m.failed" class="o_c2w_note">Not delivered.<t t-if="m.fail_reason"> <t t-esc="m.fail_reason"/></t></span>
                                 </div>
                             </div>
@@ -964,4 +966,29 @@
             </section>
         </div>
     </t>
+
+    <!-- A voice note typed out: what was said, and the same in English. -->
+    <t t-name="chat2work_workspace.VoiceText">
+        <div class="o_c2w_voice">
+            <t t-if="m.voice.state === 'done'">
+                <span class="o_c2w_vlabel">Typed out<t t-if="m.voice.language"> · <t t-esc="m.voice.language"/></t></span>
+                <p t-esc="m.voice.text"/>
+                <t t-if="m.voice.english">
+                    <span class="o_c2w_vlabel">In English</span>
+                    <p t-esc="m.voice.english"/>
+                </t>
+                <span class="o_c2w_vnote">Typed out by a machine, so it can be wrong. Check with the person before relying on it.</span>
+            </t>
+            <t t-elif="state.voiceBusy === m.voice.message">
+                <span class="o_c2w_vnote"><i class="fa fa-circle-o-notch fa-spin"/> Typing it out… this can take a minute.</span>
+            </t>
+            <t t-elif="state.boot.voice_text">
+                <span t-if="m.voice.state === 'failed'" class="o_c2w_vnote bad" t-esc="m.voice.error"/>
+                <button class="o_c2w_vbtn" t-att-disabled="state.voiceBusy" t-on-click="() => this.voiceText(m.voice)">
+                    <i class="fa fa-file-text-o"/> <t t-esc="m.voice.state === 'failed' ? 'Try again' : 'Show text'"/>
+                </button>
+            </t>
+        </div>
+    </t>
+
 </templates>

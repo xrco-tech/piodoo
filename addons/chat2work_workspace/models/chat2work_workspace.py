@@ -149,6 +149,7 @@ class Chat2workWorkspace(models.AbstractModel):
             'work_states': self._selection('chat2work.listing', 'work_state'),
             'booking_states': self._selection('chat2work.interview.booking', 'state'),
             'can_id_check': self._can_id_check(),
+            'voice_text': self.env['chat2work.voice.text']._enabled(),
             'user_name': self.env.user.name,
             'page_size': LIST_LIMIT,
             'counts': self.ws_counts(),
@@ -215,6 +216,8 @@ class Chat2workWorkspace(models.AbstractModel):
         failed_ids = [i.source_id for i in interactions
                       if i.status == 'failed' and i.source_model == 'whatsapp.message' and i.source_id]
         reasons = {m.id: m.failure_reason for m in self.env['whatsapp.message'].sudo().browse(failed_ids).exists()}
+        voice = self._voice_cards([i.source_id for i in interactions
+                                   if i.direction == 'inbound' and i.source_model == 'whatsapp.message'])
         timeline = [{
             'id': i.id,
             'dir': i.direction,
@@ -226,6 +229,7 @@ class Chat2workWorkspace(models.AbstractModel):
             'fail_reason': (i.source_model == 'whatsapp.message' and reasons.get(i.source_id)) or '',
             # A USSD session's screens and replies; older sessions only have the body.
             'session': i.c2w_session or False,
+            'voice': (i.source_model == 'whatsapp.message' and voice.get(i.source_id)) or False,
         } for i in reversed(interactions)]
         callback = candidate.callback_ids.filtered(lambda c: c.state in OPEN_CALLBACK)[:1]
         message = self.env['chat2work.message'].new({'candidate_id': candidate.id})
@@ -257,6 +261,33 @@ class Chat2workWorkspace(models.AbstractModel):
             'timeline': timeline,
         })
         return row
+
+    # ── Voice notes ──────────────────────────────────────────────────────────
+
+    def _voice_cards(self, message_ids):
+        """{WhatsApp message id: what the thread shows} for the incoming voice
+        notes among these messages. 'state' is 'none' until one is typed out."""
+        messages = self.env['whatsapp.message'].sudo().search([
+            ('id', 'in', [mid for mid in message_ids if mid]),
+            ('message_type', '=', 'audio'), ('is_incoming', '=', True)])
+        if not messages:
+            return {}
+        cards = {m.id: {'message': m.id, 'state': 'none', 'text': '', 'english': '', 'language': '', 'error': ''}
+                 for m in messages}
+        for record in self.env['chat2work.voice.text'].sudo().search([('message_id', 'in', messages.ids)]):
+            cards[record.message_id.id].update(record._card())
+        return cards
+
+    @api.model
+    def ws_voice_text(self, message_id):
+        """Type out one voice note (once: the result is kept) and return what
+        the thread shows for it."""
+        self._check_agent()
+        message = self.env['whatsapp.message'].sudo().browse(int(message_id)).exists()
+        if not message or message.message_type != 'audio' or not message.is_incoming:
+            return False
+        record = self.env['chat2work.voice.text']._type_out(message)
+        return dict(record._card(), message=message.id)
 
     @api.model
     def ws_send(self, candidate_id, text, channel=None):
