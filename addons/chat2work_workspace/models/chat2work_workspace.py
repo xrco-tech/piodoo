@@ -150,6 +150,7 @@ class Chat2workWorkspace(models.AbstractModel):
             'booking_states': self._selection('chat2work.interview.booking', 'state'),
             'can_id_check': self._can_id_check(),
             'voice_text': self.env['chat2work.voice.text']._enabled(),
+            'voice_languages': self.env['chat2work.voice.text']._languages(),
             'user_name': self.env.user.name,
             'page_size': LIST_LIMIT,
             'counts': self.ws_counts(),
@@ -266,28 +267,43 @@ class Chat2workWorkspace(models.AbstractModel):
 
     def _voice_cards(self, message_ids):
         """{WhatsApp message id: what the thread shows} for the incoming voice
-        notes among these messages. 'state' is 'none' until one is typed out."""
+        notes among these messages. 'state' is 'none' until one is typed out;
+        'audio' is where an agent plays it, when the audio is stored."""
         messages = self.env['whatsapp.message'].sudo().search([
             ('id', 'in', [mid for mid in message_ids if mid]),
             ('message_type', '=', 'audio'), ('is_incoming', '=', True)])
         if not messages:
             return {}
-        cards = {m.id: {'message': m.id, 'state': 'none', 'text': '', 'english': '', 'language': '', 'error': ''}
+        cards = {m.id: {'message': m.id, 'state': 'none', 'text': '', 'english': '', 'language': '',
+                        'language_code': '', 'error': '', 'audio': self._voice_audio(m)}
                  for m in messages}
         for record in self.env['chat2work.voice.text'].sudo().search([('message_id', 'in', messages.ids)]):
             cards[record.message_id.id].update(record._card())
         return cards
 
     @api.model
-    def ws_voice_text(self, message_id):
-        """Type out one voice note (once: the result is kept) and return what
-        the thread shows for it."""
+    def _voice_audio(self, message):
+        return '/chat2work/voice/%s' % message.id if message.sudo().media_attachment_id else False
+
+    @api.model
+    def _voice_note(self, message_id):
+        """The incoming voice note with this id, for an agent."""
         self._check_agent()
         message = self.env['whatsapp.message'].sudo().browse(int(message_id)).exists()
         if not message or message.message_type != 'audio' or not message.is_incoming:
+            return self.env['whatsapp.message'].sudo()
+        return message
+
+    @api.model
+    def ws_voice_text(self, message_id, language=None):
+        """Type out one voice note (once: the result is kept) and return what
+        the thread shows for it. With a language, type it out again as that
+        language: the new text replaces the old."""
+        message = self._voice_note(message_id)
+        if not message:
             return False
-        record = self.env['chat2work.voice.text']._type_out(message)
-        return dict(record._card(), message=message.id)
+        record = self.env['chat2work.voice.text']._type_out(message, language)
+        return dict(record._card(), message=message.id, audio=self._voice_audio(message))
 
     @api.model
     def ws_send(self, candidate_id, text, channel=None):
