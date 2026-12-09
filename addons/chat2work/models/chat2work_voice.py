@@ -5,6 +5,12 @@ A voice note sent to the Chat2Work number is typed out by Vulavula (Lelapa
 AI), which hears isiZulu, Sesotho, Afrikaans and South African English, and
 is given in English beside it. One request does both.
 
+Vulavula hears a note as one language. Left to pick it, it picks badly, so it
+is always told: isiZulu unless the system parameter chat2work.voice_language
+says otherwise (zul, sot, afr or eng). English mixed into the language is
+heard; two of the other languages in one note are not. An agent who sees the
+wrong language was used types the note out again in another.
+
 The API key is the system parameter chat2work.vulavula_api_key. Without it
 nothing is sent anywhere. The audio leaves this server only when a voice note
 is typed out, and what comes back is kept here so each note is sent once.
@@ -31,6 +37,8 @@ _logger = logging.getLogger(__name__)
 
 API_KEY_PARAM = 'chat2work.vulavula_api_key'
 ANSWERS_PARAM = 'chat2work.voice_answers'
+LANGUAGE_PARAM = 'chat2work.voice_language'
+DEFAULT_LANGUAGE = 'zul'
 # Fewer words than this cannot be a work history.
 CV_MIN_WORDS = 12
 # A note still waiting after this long is given up on, so nobody is answered hours later.
@@ -53,6 +61,8 @@ MAX_BYTES = 16 * 1024 * 1024  # the most WhatsApp accepts for audio
 LANGUAGES = [
     ('zul', 'isiZulu'), ('sot', 'Sesotho'), ('afr', 'Afrikaans'), ('eng', 'English'), ('fra', 'French'),
 ]
+# The languages an agent can ask for.
+CHOICES = ('zul', 'sot', 'afr', 'eng')
 
 
 class VoiceError(Exception):
@@ -84,7 +94,7 @@ class Chat2workVoiceText(models.Model):
         [('agent', 'Asked for by an agent'), ('cv', 'CV details'), ('work', 'Work wanted')],
         required=True, default='agent', help='What the voice note is used for once it is typed out.')
     handled = fields.Boolean(help='The job seeker has been answered.')
-    language = fields.Selection(LANGUAGES, help='The language Vulavula heard.')
+    language = fields.Selection(LANGUAGES, help='The language the note was typed out as.')
     text = fields.Text('What Was Said')
     english = fields.Text('In English')
     seconds = fields.Float('Length (s)')
@@ -109,14 +119,28 @@ class Chat2workVoiceText(models.Model):
         return self._enabled() and value.strip().lower() in ('1', 'on', 'true', 'yes')
 
     @api.model
-    def _call(self, name, content, mimetype):
-        """Send one audio file. Returns Vulavula's answer as a dict, or raises VoiceError."""
+    def _language(self):
+        """The language a voice note is typed out as when nobody has chosen one."""
+        value = (self.env['ir.config_parameter'].sudo().get_param(LANGUAGE_PARAM) or '').strip().lower()
+        return value if value in CHOICES else DEFAULT_LANGUAGE
+
+    @api.model
+    def _languages(self):
+        """What a screen offers: [{'code', 'name'}], and the one used first."""
+        names = dict(LANGUAGES)
+        return {'choices': [{'code': code, 'name': names[code]} for code in CHOICES], 'first': self._language()}
+
+    @api.model
+    def _call(self, name, content, mimetype, language=None):
+        """Send one audio file, to be heard as one language. Returns Vulavula's
+        answer as a dict, or raises VoiceError."""
         key = self._api_key()
         if not key:
             raise VoiceError(_("No Vulavula API key is entered."))
         try:
             response = requests.post(
-                API_URL, params={'translate': 'true'}, headers={'X-CLIENT-TOKEN': key},
+                API_URL, params={'translate': 'true', 'lang_code': language or self._language()},
+                headers={'X-CLIENT-TOKEN': key},
                 files={'file': (name or 'voice-note.ogg', content, (mimetype or 'audio/ogg').split(';')[0])},
                 timeout=TIMEOUT)
         except requests.Timeout:
@@ -148,13 +172,17 @@ class Chat2workVoiceText(models.Model):
         return attachment or self.env['ir.attachment']
 
     @api.model
-    def _type_out(self, message):
+    def _type_out(self, message, language=None):
         """Type out one incoming voice note and keep the result. A note already
-        typed out is not sent again; one that failed is tried again."""
+        typed out is not sent again, unless a language is asked for: then it is
+        typed out again as that language and the new text replaces the old. One
+        that failed is tried again."""
         message = message.sudo()
+        language = language if language in CHOICES else None
         record = self.sudo().search([('message_id', '=', message.id)], limit=1)
-        if record.state == 'done':
+        if record.state == 'done' and not language:
             return record
+        asked = language or self._language()
         vals = {'message_id': message.id, 'state': 'failed', 'error': False}
         try:
             if message.message_type != 'audio' or not message.is_incoming:
@@ -165,11 +193,10 @@ class Chat2workVoiceText(models.Model):
                 raise VoiceError(_("The audio was not saved when it came in, and WhatsApp no longer has it."))
             if len(content) > MAX_BYTES:
                 raise VoiceError(_("The voice note is too big for Vulavula."))
-            data = self._call(attachment.name, content, attachment.mimetype)
+            data = self._call(attachment.name, content, attachment.mimetype, asked)
             text = (data.get('transcription_text') or '').strip()
             if not text:
                 raise VoiceError(_("Vulavula heard no words in this voice note."))
-            language = data.get('language_code')
             english = (data.get('translated_text') or '').strip()
             # An ID number said aloud is not kept, like one typed in the chat.
             text = ID_LIKE.sub(ID_REDACTED, text)
@@ -177,13 +204,16 @@ class Chat2workVoiceText(models.Model):
             vals.update({
                 'state': 'done',
                 'text': text,
-                'language': language if language in dict(LANGUAGES) else False,
+                'language': asked,
                 # English beside English says nothing new.
-                'english': english if language != 'eng' and english != text else False,
+                'english': english if asked != 'eng' and english != text else False,
                 'seconds': data.get('audio_length_seconds') or 0,
             })
         except VoiceError as error:
             vals['error'] = str(error)
+            if record.state == 'done':
+                # The text it already has stays; only the reason is added.
+                vals = {'error': vals['error']}
         if record:
             record.write(vals)
         else:
@@ -198,6 +228,7 @@ class Chat2workVoiceText(models.Model):
             'text': self.text or '',
             'english': self.english or '',
             'language': dict(LANGUAGES).get(self.language, ''),
+            'language_code': self.language or '',
             'error': self.error or '',
         }
 

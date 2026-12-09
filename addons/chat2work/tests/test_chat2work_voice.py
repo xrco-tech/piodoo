@@ -52,11 +52,44 @@ class TestChat2workVoice(TransactionCase):
         self.assertEqual(record.state, 'done')
         self.assertEqual(record._card(), {
             'state': 'done', 'text': 'Ngifuna umsebenzi wokushayela.',
-            'english': 'I am looking for a driving job.', 'language': 'isiZulu', 'error': ''})
+            'english': 'I am looking for a driving job.', 'language': 'isiZulu', 'language_code': 'zul', 'error': ''})
         call = post.call_args
         self.assertEqual(call.kwargs['headers'], {'X-CLIENT-TOKEN': 'test-key'})
-        self.assertEqual(call.kwargs['params'], {'translate': 'true'})
+        self.assertEqual(call.kwargs['params'], {'translate': 'true', 'lang_code': 'zul'})
         self.assertEqual(call.kwargs['files']['file'], ('voice.ogg', b'OggS-voice', 'audio/ogg'))
+
+    def test_typed_out_again_as_another_language(self):
+        message = self._voice_note()
+        sesotho = dict(HEARD, transcription_text='Ke batla mosebetsi.', translated_text='I am looking for work.')
+        with patch(POST, return_value=answer()):
+            record = self.Voice._type_out(message)
+        with patch(POST, return_value=answer(payload=sesotho)) as post:
+            again = self.Voice._type_out(message, 'sot')
+            self.Voice._type_out(message, 'xho')  # not a language offered: nothing is sent
+        self.assertEqual(post.call_count, 1)
+        self.assertEqual(post.call_args.kwargs['params']['lang_code'], 'sot')
+        self.assertEqual(again, record)
+        self.assertEqual((record.language, record.text, record.english),
+                         ('sot', 'Ke batla mosebetsi.', 'I am looking for work.'))
+        # A second try that fails leaves the text it has, and says why.
+        with patch(POST, return_value=answer(status=429)):
+            self.Voice._type_out(message, 'afr')
+        self.assertEqual((record.state, record.language, record.text), ('done', 'sot', 'Ke batla mosebetsi.'))
+        self.assertIn('used up', record.error)
+        with patch(POST, return_value=answer()):
+            self.Voice._type_out(message, 'zul')
+        self.assertEqual((record.language, record.error), ('zul', False))
+
+    def test_the_language_used_first(self):
+        self.assertEqual(self.Voice._languages()['first'], 'zul')
+        self.assertEqual([c['code'] for c in self.Voice._languages()['choices']], ['zul', 'sot', 'afr', 'eng'])
+        self.env['ir.config_parameter'].sudo().set_param('chat2work.voice_language', 'sot')
+        with patch(POST, return_value=answer()) as post:
+            record = self.Voice._type_out(self._voice_note())
+        self.assertEqual(post.call_args.kwargs['params']['lang_code'], 'sot')
+        self.assertEqual(record.language, 'sot')
+        self.env['ir.config_parameter'].sudo().set_param('chat2work.voice_language', 'klingon')
+        self.assertEqual(self.Voice._languages()['first'], 'zul')
 
     def test_english_is_not_repeated(self):
         heard = dict(HEARD, language_code='eng', transcription_text='I need a job.', translated_text='I need a job.')

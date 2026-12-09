@@ -548,6 +548,18 @@
             color: inherit;
             font-size: 12.5px;
             &:hover:not(:disabled) { border-color: var(--c2w-navy); }
+            &:disabled { opacity: .55; }
+        }
+        .o_c2w_vplay { width: 300px; max-width: 100%; height: 36px; margin-bottom: 2px; }
+        .o_c2w_vrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+        .o_c2w_vlang {
+            width: auto;
+            padding: 3px 8px;
+            border: 1px solid var(--c2w-line);
+            border-radius: 999px;
+            background: var(--c2w-card);
+            color: inherit;
+            font-size: 12.5px;
         }
     }
     .o_c2w_bub {

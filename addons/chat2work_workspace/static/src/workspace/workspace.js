@@ -130,6 +130,7 @@ export class Chat2workWorkspace extends Component {
         this.state = useState({
             boot: null,
             voiceBusy: false, // the voice note being typed out now
+            voiceLang: {}, // {voice note: the language picked for it}
             counts: {},
             view: "inbox",
             pills: { inbox: "all", cand: "stages", jobs: "all", emp: "to_check", book: "upcoming", side: "all" },
@@ -295,17 +296,31 @@ export class Chat2workWorkspace extends Component {
         return items;
     }
 
-    /** Type out a voice note. The answer is kept, so each note is sent once. */
+    /** The language picked for a voice note: the agent's pick, else the one
+     *  it was typed out as, else the one used first. */
+    voiceChoice(voice) {
+        const choices = this.state.boot.voice_languages.choices.map((l) => l.code);
+        const typed = choices.includes(voice.language_code) ? voice.language_code : null;
+        return this.state.voiceLang[voice.message] || typed || this.state.boot.voice_languages.first;
+    }
+
+    voiceLanguage(voice, code) {
+        this.state.voiceLang[voice.message] = code;
+    }
+
+    /** Type out a voice note as the language picked. The answer is kept; doing
+     *  it again as another language replaces it. */
     async voiceText(voice) {
         if (this.state.voiceBusy) {
             return;
         }
         this.state.voiceBusy = voice.message;
         try {
-            const card = await this.orm.call(WS, "ws_voice_text", [voice.message]);
+            const card = await this.orm.call(WS, "ws_voice_text", [voice.message, this.voiceChoice(voice)]);
             const entry = (this.state.detail?.timeline || []).find((e) => e.voice && e.voice.message === voice.message);
             if (card && entry) {
                 entry.voice = card;
+                delete this.state.voiceLang[voice.message];
             }
         } finally {
             this.state.voiceBusy = false;

@@ -967,29 +967,43 @@
         </div>
     </t>
 
-    <!-- A voice note typed out: what was said, and the same in English. -->
+    <!-- A voice note: play it, type it out as a language, and type it out
+         again as another when the first was the wrong one. -->
     <t t-name="chat2work_workspace.VoiceText">
         <div class="o_c2w_voice">
-            <t t-if="m.voice.state === 'done'">
-                <span class="o_c2w_vlabel">Typed out<t t-if="m.voice.language"> · <t t-esc="m.voice.language"/></t></span>
-                <p t-esc="m.voice.text"/>
-                <t t-if="m.voice.english">
-                    <span class="o_c2w_vlabel">In English</span>
-                    <p t-esc="m.voice.english"/>
-                </t>
-                <span class="o_c2w_vnote">Typed out by a machine, so it can be wrong. Check with the person before relying on it.</span>
-            </t>
-            <t t-elif="m.voice.state === 'waiting'">
+            <audio t-if="m.voice.audio" class="o_c2w_vplay" controls="controls" controlslist="nodownload" preload="none" t-att-src="m.voice.audio"/>
+            <span t-else="" class="o_c2w_vnote">The audio is not saved here yet, so it cannot be played.</span>
+            <t t-if="m.voice.state === 'waiting'">
                 <span class="o_c2w_vnote"><i class="fa fa-clock-o"/> Being typed out for the job seeker's answer. Open the thread again in a minute.</span>
             </t>
             <t t-elif="state.voiceBusy === m.voice.message">
                 <span class="o_c2w_vnote"><i class="fa fa-circle-o-notch fa-spin"/> Typing it out… this can take a minute.</span>
             </t>
-            <t t-elif="state.boot.voice_text">
-                <span t-if="m.voice.state === 'failed'" class="o_c2w_vnote bad" t-esc="m.voice.error"/>
-                <button class="o_c2w_vbtn" t-att-disabled="state.voiceBusy" t-on-click="() => this.voiceText(m.voice)">
-                    <i class="fa fa-file-text-o"/> <t t-esc="m.voice.state === 'failed' ? 'Try again' : 'Show text'"/>
-                </button>
+            <t t-else="">
+                <t t-if="m.voice.state === 'done'">
+                    <span class="o_c2w_vlabel">Typed out<t t-if="m.voice.language"> as <t t-esc="m.voice.language"/></t></span>
+                    <p t-esc="m.voice.text"/>
+                    <t t-if="m.voice.english">
+                        <span class="o_c2w_vlabel">In English</span>
+                        <p t-esc="m.voice.english"/>
+                    </t>
+                    <span class="o_c2w_vnote">Typed out by a machine, so it can be wrong. Listen to the voice note before relying on it.</span>
+                </t>
+                <span t-if="m.voice.error" class="o_c2w_vnote bad" t-esc="m.voice.error"/>
+                <div t-if="state.boot.voice_text" class="o_c2w_vrow">
+                    <span t-if="m.voice.state === 'done'" class="o_c2w_vnote">Wrong language?</span>
+                    <select class="o_c2w_vlang" aria-label="Language of the voice note" t-att-disabled="state.voiceBusy"
+                            t-on-change="(ev) => this.voiceLanguage(m.voice, ev.target.value)">
+                        <t t-foreach="state.boot.voice_languages.choices" t-as="lang" t-key="lang.code">
+                            <option t-att-value="lang.code" t-att-selected="lang.code === voiceChoice(m.voice)" t-esc="lang.name"/>
+                        </t>
+                    </select>
+                    <button class="o_c2w_vbtn" t-on-click="() => this.voiceText(m.voice)"
+                            t-att-disabled="state.voiceBusy or (m.voice.state === 'done' and voiceChoice(m.voice) === m.voice.language_code)">
+                        <i class="fa fa-file-text-o"/> <t t-esc="m.voice.state === 'done' ? 'Type out again' : m.voice.state === 'failed' ? 'Try again' : 'Show text'"/>
+                    </button>
+                </div>
+                <span t-if="state.boot.voice_text and m.voice.state !== 'done'" class="o_c2w_vnote">Pick the language spoken most. English mixed in is fine.</span>
             </t>
         </div>
     </t>
