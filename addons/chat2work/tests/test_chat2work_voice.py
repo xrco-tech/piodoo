@@ -80,6 +80,16 @@ class TestChat2workVoice(TransactionCase):
             self.Voice._type_out(message, 'zul')
         self.assertEqual((record.language, record.error), ('zul', False))
 
+    def test_a_language_vulavula_has_no_room_for(self):
+        message = self._voice_note()
+        with patch(POST, return_value=answer(status=503)):
+            record = self.Voice._type_out(message, 'sot')
+        self.assertEqual(record.state, 'failed')
+        self.assertIn('no room for Sesotho', record.error)
+        with patch(POST, return_value=answer(status=500)):
+            self.Voice._type_out(message)
+        self.assertIn('not answering', record.error)
+
     def test_the_language_used_first(self):
         self.assertEqual(self.Voice._languages()['first'], 'zul')
         self.assertEqual([c['code'] for c in self.Voice._languages()['choices']], ['zul', 'sot', 'afr', 'eng'])

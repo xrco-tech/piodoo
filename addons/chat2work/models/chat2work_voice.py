@@ -148,7 +148,13 @@ class Chat2workVoiceText(models.Model):
         except requests.RequestException:
             raise VoiceError(_why(0))
         if response.status_code != 200:
-            _logger.warning("chat2work: Vulavula answered %s", response.status_code)
+            asked = language or self._language()
+            _logger.warning("chat2work: Vulavula answered %s for %s", response.status_code, asked)
+            if response.status_code == 503:
+                # Vulavula runs each language apart: one can be full while the others answer.
+                raise VoiceError(_(
+                    "Vulavula has no room for %s right now. That is on their side. Try another language, "
+                    "or try again later.", dict(LANGUAGES).get(asked, asked)))
             raise VoiceError(_why(response.status_code))
         try:
             data = response.json()
