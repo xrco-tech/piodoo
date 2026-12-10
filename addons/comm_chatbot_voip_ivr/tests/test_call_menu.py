@@ -67,7 +67,7 @@ class TestCallMenu(TransactionCase):
             self.made.append((text, language))
             return wav()
         patcher = patch.object(CommVoipPrompt, '_synthesize', autospec=True, side_effect=fake)
-        patcher.start()
+        self.synth = patcher.start()
         self.addCleanup(patcher.stop)
 
     def _texts(self, turn):
@@ -264,9 +264,8 @@ class TestCallMenu(TransactionCase):
             get_adapter('voip')().listen(self.env, self.menu, 'What do you need?')
 
     def test_a_voice_that_fails_is_skipped(self):
-        with patch.object(CommVoipPrompt, '_synthesize', autospec=True,
-                          side_effect=VoiceError('down')):
-            turn = self.Session.ivr_start('c14', '0821234567', '0108221225')
+        self.synth.side_effect = VoiceError('down')
+        turn = self.Session.ivr_start('c14', '0821234567', '0108221225')
         self.assertEqual(turn['play'], [])
         self.assertTrue(turn['wait'])
         self.assertFalse(self.Prompt.search([('text', '=', 'Welcome to Chat2Work.')]))
