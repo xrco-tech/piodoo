@@ -627,6 +627,22 @@ textarea.o_sfl_input { resize: vertical; }
 .o_sfl_out .o_sfl_row { padding-bottom: 2px; }
 .o_sfl_out_row { padding-bottom: 6px; }
 
+.o_sfl_spoken {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 4px 0 6px;
+    padding: 10px 12px;
+    background: var(--sfl-box);
+    border: 1px solid var(--sfl-line);
+    border-radius: 8px;
+}
+.o_sfl_spoken_text { line-height: 1.45; overflow-wrap: anywhere; }
+.o_sfl_spoken_acts { display: flex; flex-wrap: wrap; gap: 6px; }
+.o_sfl_spoken_acts .btn { margin: 0; }
+.o_sfl_spoken_play { width: 100%; height: 36px; }
+.o_sfl_conn_voice { margin: 4px 0 4px 22px; }
+
 .o_sfl_note {
     padding: 8px 10px;
     border: 1px solid var(--sfl-warn);

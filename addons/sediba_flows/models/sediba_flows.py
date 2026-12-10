@@ -309,7 +309,11 @@ class SedibaFlows(models.AbstractModel):
             return dict(res, how=_("The AI writes the reply"))
         if step.kind == 'handoff':
             body = step.handoff_message or ''
-            return dict(res, how=_("Plain message"), body=body, chars=len(body))
+            res = dict(res, how=_("Plain message"), body=body, chars=len(body))
+            if self._speaker(channel):
+                res['how'] = _("Read out, then takes a call back request")
+                self._spoken(res, step, channel, body, [])
+            return res
         if step.kind == 'channel_switch':
             body = step.channel_switch_message or ''
             return dict(res, how=_("Plain message"), body=body, chars=len(body))
@@ -401,11 +405,56 @@ class SedibaFlows(models.AbstractModel):
         else:
             res['how'] = (_("Read out") if channel.code in SPOKEN
                           else _("Plain message"))
+        if self._speaker(channel):
+            if options:
+                res['how'] = _("Read out, then waits for a key")
+            self._spoken(res, step, channel, body, options)
         if res['limit'] and res['chars'] > res['limit']:
             res['state'] = 'warn'
             res['note'] = _("Too long: %(chars)s of %(limit)s characters. It will be cut.",
                             chars=res['chars'], limit=res['limit'])
         return res
+
+    # ── Spoken channels ──────────────────────────────────────────────────
+
+    def _speaker(self, channel):
+        """The channel's add-on, when it can say what a caller hears."""
+        adapter = get_adapter(channel.adapter_key)
+        return adapter() if adapter and hasattr(adapter, 'spoken') else None
+
+    def _spoken(self, res, step, channel, body, options):
+        """Put what the caller hears on a step's output for this channel."""
+        spoken = self._speaker(channel).spoken(self.env, step, body, options)
+        res.update(spoken=spoken, body=spoken['text'], chars=len(spoken['text']))
+
+    def _spoken_step(self, step_id, channel_id, write=False):
+        step = self.env['comm.bot.step'].browse(step_id).exists()
+        channel = self.env['comm.channel'].browse(channel_id).exists()
+        speaker = self._speaker(channel) if step and channel else None
+        if not speaker:
+            raise UserError(_("This channel is not spoken."))
+        step.bot_id.check_access('write' if write else 'read')
+        return step, channel, speaker
+
+    @api.model
+    def voice_listen(self, step_id, channel_id):
+        """The sound of a step on a spoken channel, for the browser to play."""
+        step, channel, speaker = self._spoken_step(step_id, channel_id)
+        out = self._out(step, channel, step.bot_id)
+        return speaker.listen(self.env, step, (out.get('spoken') or {}).get('text', ''))
+
+    @api.model
+    def set_recording(self, step_id, channel_id, filename, data):
+        """Keep an uploaded recording as what the step plays on a call."""
+        step, channel, speaker = self._spoken_step(step_id, channel_id, write=True)
+        speaker.set_recording(self.env, step, filename, base64.b64decode(data or ''))
+        return self.load(step.bot_id.id)
+
+    @api.model
+    def remove_recording(self, step_id, channel_id):
+        step, channel, speaker = self._spoken_step(step_id, channel_id, write=True)
+        speaker.remove_recording(self.env, step)
+        return self.load(step.bot_id.id)
 
     def _image(self, step):
         """The step's picture: the first image among its attachments."""
@@ -439,6 +488,10 @@ class SedibaFlows(models.AbstractModel):
             options = adapter().connect_options(self.env, bot) \
                 if adapter and hasattr(adapter, 'connect_options') else []
             res.append({'channel_id': channel.id,
+                        # The language the flow is spoken in, on a channel
+                        # that speaks.
+                        'voice': adapter().voice_languages(self.env, bot)
+                        if adapter and hasattr(adapter, 'voice_languages') else False,
                         'lines': [self._connection_line(line) for line in lines],
                         'options': options,
                         # What an option is called: a code, a number, a sender.
@@ -737,6 +790,11 @@ class SedibaFlows(models.AbstractModel):
                 raise UserError(_("Choose at least one channel before going live."))
             write['engine_mode'] = vals['status']
         bot.write(write)
+        if vals.get('voice_language'):
+            for channel in bot.channel_ids:
+                adapter = get_adapter(channel.adapter_key)
+                if adapter and hasattr(adapter, 'set_voice_language'):
+                    adapter().set_voice_language(self.env, bot, vals['voice_language'])
         return self.load(bot.id)
 
     @api.model

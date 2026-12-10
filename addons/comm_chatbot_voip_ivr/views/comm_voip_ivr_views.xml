@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_comm_voip_account_form_ivr" model="ir.ui.view">
+        <field name="name">comm.voip.account.form.ivr</field>
+        <field name="model">comm.voip.account</field>
+        <field name="inherit_id" ref="comm_chatbot_voip.view_comm_voip_account_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//div[hasclass('oe_title')]" position="before">
+                <div class="oe_button_box" name="button_box">
+                    <button name="action_ivr_sessions" type="object" class="oe_stat_button" icon="fa-phone">
+                        <field name="ivr_session_count" widget="statinfo" string="Menu calls"/>
+                    </button>
+                    <button name="action_ivr_callbacks" type="object" class="oe_stat_button" icon="fa-reply">
+                        <field name="ivr_callback_count" widget="statinfo" string="Call backs to make"/>
+                    </button>
+                </div>
+            </xpath>
+            <xpath expr="//sheet" position="inside">
+                <group string="Call menu">
+                    <group>
+                        <field name="ivr_bot_ids" widget="many2many_tags" readonly="1" string="Answered by the flow"/>
+                        <field name="ivr_hours"/>
+                        <field name="ivr_days" invisible="not ivr_hours"/>
+                        <field name="ivr_open_from" widget="float_time" invisible="not ivr_hours"/>
+                        <field name="ivr_open_to" widget="float_time" invisible="not ivr_hours"/>
+                        <field name="ivr_tz" invisible="not ivr_hours"/>
+                    </group>
+                    <group>
+                        <field name="ivr_closed_text" invisible="not ivr_hours"/>
+                        <field name="ivr_closed_callback" invisible="not ivr_hours"/>
+                        <field name="ivr_no_key"/>
+                        <field name="ivr_goodbye_text" invisible="ivr_no_key != 'goodbye'"/>
+                        <field name="ivr_callback_text"/>
+                    </group>
+                </group>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_comm_voip_ivr_session_list" model="ir.ui.view">
+        <field name="name">comm.voip.ivr.session.list</field>
+        <field name="model">comm.voip.ivr.session</field>
+        <field name="arch" type="xml">
+            <list string="Calls the menu answered" create="0" edit="0"
+                  decoration-muted="outcome == 'hangup'" decoration-warning="outcome == 'callback'">
+                <field name="create_date" string="Time"/>
+                <field name="from_number"/>
+                <field name="partner_id" optional="hide"/>
+                <field name="account_id" optional="hide"/>
+                <field name="bot_id" optional="show"/>
+                <field name="language" optional="show"/>
+                <field name="keys"/>
+                <field name="how_ended"/>
+                <field name="outcome" optional="hide"/>
+                <field name="duration_display"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_comm_voip_ivr_session_form" model="ir.ui.view">
+        <field name="name">comm.voip.ivr.session.form</field>
+        <field name="model">comm.voip.ivr.session</field>
+        <field name="arch" type="xml">
+            <form string="Call the menu answered" create="0" edit="0">
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="create_date" string="Time"/>
+                            <field name="from_number"/>
+                            <field name="partner_id"/>
+                            <field name="to_number"/>
+                            <field name="account_id"/>
+                        </group>
+                        <group>
+                            <field name="bot_id"/>
+                            <field name="language"/>
+                            <field name="keys"/>
+                            <field name="how_ended"/>
+                            <field name="outcome"/>
+                            <field name="after_hours"/>
+                            <field name="duration_display"/>
+                            <field name="conversation_id"/>
+                        </group>
+                    </group>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="view_comm_voip_ivr_session_search" model="ir.ui.view">
+        <field name="name">comm.voip.ivr.session.search</field>
+        <field name="model">comm.voip.ivr.session</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="from_number"/>
+                <field name="bot_id"/>
+                <filter name="callback" string="Asked for a call back" domain="[('outcome', '=', 'callback')]"/>
+                <filter name="hangup" string="Hung up" domain="[('outcome', '=', 'hangup')]"/>
+                <filter name="after_hours" string="After hours" domain="[('after_hours', '=', True)]"/>
+                <group>
+                    <filter name="by_outcome" string="How it ended" context="{'group_by': 'outcome'}"/>
+                    <filter name="by_day" string="Day" context="{'group_by': 'create_date:day'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+
+    <record id="view_comm_voip_callback_list" model="ir.ui.view">
+        <field name="name">comm.voip.callback.list</field>
+        <field name="model">comm.voip.callback</field>
+        <field name="arch" type="xml">
+            <list string="Call backs to make" create="0" editable="bottom"
+                  decoration-muted="state == 'done'">
+                <field name="asked_at"/>
+                <field name="number"/>
+                <field name="partner_id" optional="show"/>
+                <field name="language"/>
+                <field name="after_hours" optional="show"/>
+                <field name="account_id" optional="hide"/>
+                <field name="note"/>
+                <field name="state"/>
+                <field name="done_by" optional="show"/>
+                <button name="action_done" type="object" string="Called" class="btn-primary" invisible="state == 'done'"/>
+                <button name="action_reopen" type="object" string="Not called yet" invisible="state == 'open'"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="view_comm_voip_callback_search" model="ir.ui.view">
+        <field name="name">comm.voip.callback.search</field>
+        <field name="model">comm.voip.callback</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="number"/>
+                <filter name="open" string="To call" domain="[('state', '=', 'open')]"/>
+                <filter name="done" string="Called" domain="[('state', '=', 'done')]"/>
+            </search>
+        </field>
+    </record>
+</odoo>

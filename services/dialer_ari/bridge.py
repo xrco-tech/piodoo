@@ -16,11 +16,14 @@ This is the telephony half of the dialer. It needs a live Asterisk (see
 depend on your dialplan/AMD tuning and how you map agents → SIP endpoints.
 """
 import asyncio
+import base64
 import datetime
 import json
 import logging
 import os
+import re
 import threading
+import time
 import xmlrpc.client
 
 import aiohttp
@@ -40,6 +43,11 @@ CALLER_ID = os.environ.get('VOX_DID', '')
 # audio, so the whole pacer→bridge→agent flow can be proven without the PSTN.
 DIAL_ENDPOINT = os.environ.get('DIAL_ENDPOINT', 'PJSIP/{to}@' + TRUNK)
 POLL_INTERVAL = float(os.environ.get('POLL_INTERVAL', '2'))
+
+# Call menu: where this service writes the sound files a flow plays, and the
+# same folder as Asterisk sees it (the two containers share it).
+SOUNDS_DIR = os.environ.get('SOUNDS_DIR', '/audio')
+ASTERISK_SOUNDS_DIR = os.environ.get('ASTERISK_SOUNDS_DIR', '/var/spool/asterisk/flows')
 
 ODOO_URL = os.environ.get('ODOO_URL', 'http://odoo:8069')
 ODOO_DB = os.environ.get('ODOO_DB', 'odoo')
@@ -141,6 +149,15 @@ class Odoo:
     def set_transfer(self, transfer_id, vals):
         self._call('comm.dialer.transfer', 'write', [[transfer_id], vals])
 
+    # ── Call menu (a flow answers the line) ───────────────────────────────
+    def ivr(self, method, *args):
+        """Ask Odoo for the next turn of a call: ivr_start / ivr_key /
+        ivr_silence. False from ivr_start means no flow answers this line."""
+        return self._call('comm.voip.ivr.session', method, list(args))
+
+    def ivr_audio(self, key):
+        return self._call('comm.voip.prompt', 'ivr_audio', [key])
+
 
 # ── ARI (REST + WebSocket) ──────────────────────────────────────────────────
 class Ari:
@@ -215,6 +232,26 @@ class Ari:
         async with self.s.delete(f'{self.base}/channels/{channel_id}', auth=self.auth) as r:
             return r.status
 
+    async def answer(self, channel_id):
+        async with self.s.post(f'{self.base}/channels/{channel_id}/answer', auth=self.auth) as r:
+            return r.status
+
+    async def continue_dialplan(self, channel_id):
+        """Hand the channel back to the dialplan, at the line after Stasis()."""
+        async with self.s.post(f'{self.base}/channels/{channel_id}/continue', auth=self.auth) as r:
+            return r.status
+
+    async def play(self, channel_id, media, playback_id):
+        """Play sounds one after the other as ONE playback, so a single
+        PlaybackFinished says they are all done."""
+        async with self.s.post(f'{self.base}/channels/{channel_id}/play/{playback_id}',
+                               params={'media': ','.join(media)}, auth=self.auth) as r:
+            r.raise_for_status()
+
+    async def stop_playback(self, playback_id):
+        async with self.s.delete(f'{self.base}/playbacks/{playback_id}', auth=self.auth) as r:
+            return r.status
+
 
 # In-memory map of live customer channels → their Odoo call/contact/campaign.
 LIVE = {}           # customer channel_id -> {call_id, contact_id, campaign_id, bridge_id, session_id, agent_cid}
@@ -225,6 +262,177 @@ TRANSFER_PENDING = {}  # transfer-target channel_id -> {kind: blind|consult, tra
                        #   target_session_id, consult_bridge_id (attended)}
 CONSULT = {}           # transfer_id -> attended-transfer context (once the target has joined
                        #   the consult bridge), used by Complete / Cancel
+
+
+IVR = {}               # caller channel_id -> {started, seq, playback, wait, digits, timeout,
+                       #   typed, timer}: a call a flow is answering
+
+
+# ── Call menu ───────────────────────────────────────────────────────────────
+# A flow in Odoo answers the line. Odoo decides everything; this side plays
+# the sounds of a turn, listens for keys and reports back:
+#   StasisStart(inbound) -> ivr_start  -> False: back to the dialplan (phones ring)
+#                                      -> a turn: answer, play, maybe wait
+#   a key                -> ivr_key    -> the next turn
+#   no key in time       -> ivr_silence-> the same sounds again, or the goodbye
+# A turn is {'play': [sound keys], 'wait': bool, 'digits': 'one'|'many',
+# 'timeout': seconds}. A turn that does not wait ends the call after its sounds.
+_SOUND_KEY = re.compile(r'^[0-9a-f]{40}$')
+
+
+def _sound_file(odoo, key):
+    """Make sure the sound is on disk where Asterisk reads it. Blocking."""
+    if not _SOUND_KEY.match(key or ''):
+        return False
+    path = os.path.join(SOUNDS_DIR, key + '.wav')
+    if os.path.exists(path):
+        return True
+    data = odoo.ivr_audio(key)
+    if not data:
+        return False
+    os.makedirs(SOUNDS_DIR, exist_ok=True)
+    tmp = path + '.part'
+    with open(tmp, 'wb') as f:
+        f.write(base64.b64decode(data))
+    os.replace(tmp, path)
+    return True
+
+
+def _ivr_cancel_timer(call):
+    timer = call.pop('timer', None)
+    if timer and timer is not asyncio.current_task():
+        timer.cancel()
+
+
+async def ivr_turn(odoo, ari, loop, cid, turn):
+    """Carry out one turn Odoo gave for this call."""
+    call = IVR.get(cid)
+    if not call:
+        return
+    _ivr_cancel_timer(call)
+    call['seq'] += 1
+    call.update(wait=bool(turn.get('wait')), digits=turn.get('digits') or 'one',
+                timeout=float(turn.get('timeout') or 6), typed='', playback=None)
+    media = []
+    for key in turn.get('play') or []:
+        try:
+            if await loop.run_in_executor(None, _sound_file, odoo, key):
+                media.append(f'sound:{ASTERISK_SOUNDS_DIR}/{key}')
+            else:
+                _log.warning('call menu %s: no sound for %s', cid, key)
+        except Exception:
+            _log.exception('call menu %s: could not fetch sound %s', cid, key)
+    if media:
+        call['playback'] = f'ivr-{cid}-{call["seq"]}'
+        try:
+            await ari.play(cid, media, call['playback'])
+            return
+        except Exception:
+            _log.exception('call menu %s: playback failed', cid)
+            call['playback'] = None
+    await ivr_after_playback(odoo, ari, loop, cid)
+
+
+async def ivr_after_playback(odoo, ari, loop, cid):
+    """The sounds of a turn are done (or there were none)."""
+    call = IVR.get(cid)
+    if not call:
+        return
+    call['playback'] = None
+    if not call['wait']:
+        await ari.hangup(cid)
+        return
+    _ivr_wait(odoo, ari, loop, cid, call['timeout'])
+
+
+def _ivr_wait(odoo, ari, loop, cid, seconds):
+    """Start the clock for a key. When it runs out: send what was typed, if
+    anything, else tell Odoo nothing came."""
+    call = IVR.get(cid)
+    if not call:
+        return
+    _ivr_cancel_timer(call)
+    seq = call['seq']
+
+    async def expire():
+        await asyncio.sleep(seconds)
+        now = IVR.get(cid)
+        if not now or now['seq'] != seq:
+            return
+        now.pop('timer', None)
+        try:
+            if now['typed']:
+                turn = await loop.run_in_executor(None, odoo.ivr, 'ivr_key', cid, now['typed'])
+            else:
+                turn = await loop.run_in_executor(None, odoo.ivr, 'ivr_silence', cid)
+            await ivr_turn(odoo, ari, loop, cid, turn)
+        except Exception:
+            _log.exception('call menu %s: failed after waiting for a key', cid)
+            await ari.hangup(cid)
+
+    call['timer'] = asyncio.ensure_future(expire())
+
+
+async def ivr_start(odoo, ari, loop, ev, cid):
+    """An inbound call from the trunk. True when a flow answers it."""
+    ch = ev.get('channel', {})
+    caller = (ch.get('caller') or {}).get('number') or ''
+    called = ((ev.get('args') or ['', ''])[1:2] or [''])[0] or \
+        (ch.get('dialplan') or {}).get('exten') or ''
+    try:
+        turn = await loop.run_in_executor(None, odoo.ivr, 'ivr_start', cid, caller, called)
+    except Exception:
+        _log.exception('call menu %s: Odoo did not answer; ringing the phones', cid)
+        turn = False
+    if not turn:
+        await ari.continue_dialplan(cid)
+        return False
+    IVR[cid] = {'started': time.monotonic(), 'seq': 0}
+    _log.info('call menu %s: a flow answers (caller ...%s)', cid, caller[-4:])
+    await ari.answer(cid)
+    await ivr_turn(odoo, ari, loop, cid, turn)
+    return True
+
+
+async def ivr_digit(odoo, ari, loop, cid, digit):
+    call = IVR.get(cid)
+    if not call or 'wait' not in call:
+        return
+    if not call['wait']:
+        return          # the goodbye is playing: keys change nothing now
+    _ivr_cancel_timer(call)
+    if call.get('playback'):
+        # A key while the menu is still being read: stop reading.
+        playback, call['playback'] = call['playback'], None
+        await ari.stop_playback(playback)
+    if call['digits'] == 'many' and digit != '#':
+        call['typed'] += digit
+        _ivr_wait(odoo, ari, loop, cid, call['timeout'])
+        return
+    typed = call['typed'] + digit if call['digits'] == 'one' else call['typed']
+    if not typed:
+        _ivr_wait(odoo, ari, loop, cid, call['timeout'])
+        return
+    call['seq'] += 1    # whatever was waiting is overtaken by this key
+    try:
+        turn = await loop.run_in_executor(None, odoo.ivr, 'ivr_key', cid, typed)
+        await ivr_turn(odoo, ari, loop, cid, turn)
+    except Exception:
+        _log.exception('call menu %s: failed on a key', cid)
+        await ari.hangup(cid)
+
+
+async def ivr_end(odoo, loop, cid):
+    call = IVR.pop(cid, None)
+    if not call:
+        return False
+    _ivr_cancel_timer(call)
+    seconds = int(time.monotonic() - call['started'])
+    try:
+        await loop.run_in_executor(None, odoo.ivr, 'ivr_end', cid, seconds)
+    except Exception:
+        _log.exception('call menu %s: could not tell Odoo the call ended', cid)
+    return True
 
 
 # ── The two loops ───────────────────────────────────────────────────────────
@@ -462,8 +670,27 @@ async def handle_events(odoo, ari, loop):
                         ch = ev.get('channel', {})
                         cid = ch.get('id')
 
+                        if kind == 'ChannelDtmfReceived':
+                            if cid in IVR:
+                                await ivr_digit(odoo, ari, loop, cid, ev.get('digit') or '')
+                            continue
+                        if kind == 'PlaybackFinished':
+                            pb = ev.get('playback', {})
+                            pcid = (pb.get('target_uri') or '').replace('channel:', '')
+                            call = IVR.get(pcid)
+                            # Only the playback this call is on now: one that
+                            # a key cut short was already dealt with.
+                            if call and call.get('playback') == pb.get('id'):
+                                await ivr_after_playback(odoo, ari, loop, pcid)
+                            continue
+
                         if kind == 'StasisStart':
                             role = (ev.get('args') or [''])[0]
+                            if role == 'inbound':
+                                # A call from the trunk: a flow answers it, or
+                                # it goes back to the dialplan to ring phones.
+                                await ivr_start(odoo, ari, loop, ev, cid)
+                                continue
                             if role == 'outbound':
                                 # Customer answered. Decide bridge vs abandon.
                                 info = LIVE.get(cid)
@@ -596,6 +823,8 @@ async def handle_events(odoo, ari, loop):
 
                         elif kind in ('StasisEnd', 'ChannelDestroyed'):
                             _log.info('%s %s', kind, cid)
+                            if await ivr_end(odoo, loop, cid):
+                                continue
                             # A transfer target that never answered/joined — fail the
                             # transfer and leave the original call untouched.
                             tpend = TRANSFER_PENDING.pop(cid, None)
