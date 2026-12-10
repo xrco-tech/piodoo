@@ -562,6 +562,34 @@
             font-size: 12.5px;
         }
     }
+    // A reply as a voice note: language, listen, send.
+    .o_c2w_speak {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        margin: 0 0 8px;
+        padding: 8px 12px;
+        border: 1px solid var(--c2w-line);
+        border-radius: 12px;
+        background: var(--c2w-card);
+        font-size: 12.5px;
+        .o_c2w_vrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+        .o_c2w_vlang, .o_c2w_vbtn {
+            width: auto;
+            padding: 3px 10px;
+            border: 1px solid var(--c2w-line);
+            border-radius: 999px;
+            background: var(--c2w-card);
+            color: inherit;
+            font-size: 12.5px;
+        }
+        .o_c2w_vbtn:hover:not(:disabled) { border-color: var(--c2w-navy); }
+        .o_c2w_vbtn:disabled { opacity: .55; }
+        .o_c2w_vbtn.pri:not(:disabled) { border-color: var(--c2w-navy); background: var(--c2w-navy); color: var(--c2w-on-brand); }
+        .o_c2w_vplay { width: 300px; max-width: 100%; height: 36px; }
+        .o_c2w_vnote { font-size: 12px; color: var(--c2w-muted); }
+    }
     .o_c2w_bub {
         display: inline-block;
         max-width: 520px;
@@ -814,6 +842,8 @@
     }
     .o_c2w_draft { margin-left: auto; }
     .o_c2w_via .o_c2w_draft + .o_c2w_tpl { margin-left: 0; }
+    .o_c2w_via .o_c2w_tpl + .o_c2w_spk { margin-left: 0; }
+    .o_c2w_via .o_c2w_spk.on { border-color: var(--c2w-navy); background: var(--c2w-sel); }
     .o_c2w_next {
         padding: 9px 10px;
         border: 1px solid var(--c2w-hiline);

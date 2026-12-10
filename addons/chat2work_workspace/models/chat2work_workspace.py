@@ -8,8 +8,12 @@ nothing here writes except `ws_send`, which uses the same sender as the Send a
 Message form.
 """
 
+import base64
+
 from odoo import _, api, fields, models
-from odoo.exceptions import AccessError
+from odoo.exceptions import AccessError, UserError
+
+from odoo.addons.chat2work.models.chat2work_speak import SpeakError
 
 from odoo.addons.chat2work.models.chat2work_pipeline import STAGES
 
@@ -151,6 +155,7 @@ class Chat2workWorkspace(models.AbstractModel):
             'can_id_check': self._can_id_check(),
             'voice_text': self.env['chat2work.voice.text']._enabled(),
             'voice_languages': self.env['chat2work.voice.text']._languages(),
+            'voice_reply': self.env['chat2work.speak']._enabled() and self.env['chat2work.speak']._languages(),
             'user_name': self.env.user.name,
             'page_size': LIST_LIMIT,
             'counts': self.ws_counts(),
@@ -217,8 +222,7 @@ class Chat2workWorkspace(models.AbstractModel):
         failed_ids = [i.source_id for i in interactions
                       if i.status == 'failed' and i.source_model == 'whatsapp.message' and i.source_id]
         reasons = {m.id: m.failure_reason for m in self.env['whatsapp.message'].sudo().browse(failed_ids).exists()}
-        voice = self._voice_cards([i.source_id for i in interactions
-                                   if i.direction == 'inbound' and i.source_model == 'whatsapp.message'])
+        voice = self._voice_cards([i.source_id for i in interactions if i.source_model == 'whatsapp.message'])
         timeline = [{
             'id': i.id,
             'dir': i.direction,
@@ -270,14 +274,14 @@ class Chat2workWorkspace(models.AbstractModel):
         notes among these messages. 'state' is 'none' until one is typed out;
         'audio' is where an agent plays it, when the audio is stored."""
         messages = self.env['whatsapp.message'].sudo().search([
-            ('id', 'in', [mid for mid in message_ids if mid]),
-            ('message_type', '=', 'audio'), ('is_incoming', '=', True)])
+            ('id', 'in', [mid for mid in message_ids if mid]), ('message_type', '=', 'audio')])
         if not messages:
             return {}
-        cards = {m.id: {'message': m.id, 'state': 'none', 'text': '', 'english': '', 'language': '',
-                        'language_code': '', 'error': '', 'audio': self._voice_audio(m)}
-                 for m in messages}
-        for record in self.env['chat2work.voice.text'].sudo().search([('message_id', 'in', messages.ids)]):
+        # One we sent is only played: its words are already on the thread.
+        cards = {m.id: {'message': m.id, 'state': 'none' if m.is_incoming else 'sent', 'text': '', 'english': '',
+                        'language': '', 'language_code': '', 'error': '', 'audio': self._voice_audio(m)}
+                 for m in messages if m.is_incoming or m.media_attachment_id}
+        for record in self.env['chat2work.voice.text'].sudo().search([('message_id', 'in', list(cards))]):
             cards[record.message_id.id].update(record._card())
         return cards
 
@@ -286,13 +290,44 @@ class Chat2workWorkspace(models.AbstractModel):
         return '/chat2work/voice/%s' % message.id if message.sudo().media_attachment_id else False
 
     @api.model
-    def _voice_note(self, message_id):
-        """The incoming voice note with this id, for an agent."""
+    def _voice_note(self, message_id, sent=False):
+        """The incoming voice note with this id, for an agent. With `sent`, one
+        Chat2Work sent counts too."""
         self._check_agent()
         message = self.env['whatsapp.message'].sudo().browse(int(message_id)).exists()
-        if not message or message.message_type != 'audio' or not message.is_incoming:
+        if not message or message.message_type != 'audio' or not (message.is_incoming or sent):
             return self.env['whatsapp.message'].sudo()
         return message
+
+    # ── A reply as a voice note ──────────────────────────────────────────────
+
+    @api.model
+    def ws_voice_reply_listen(self, text, language):
+        """The typed reply read aloud, for the agent to hear before sending.
+        Nothing is sent to the job seeker."""
+        self._check_agent()
+        try:
+            audio = self.env['chat2work.speak']._speak(text, language)
+        except SpeakError as error:
+            raise UserError(str(error))
+        return 'data:audio/ogg;base64,%s' % base64.b64encode(audio).decode()
+
+    @api.model
+    def ws_voice_reply_send(self, candidate_id, text, language):
+        """Send the typed reply to the candidate as a WhatsApp voice note."""
+        self._check_agent()
+        candidate = self.env['chat2work.candidate'].browse(candidate_id).exists()
+        candidate._c2w_require_phone()
+        if not candidate.whatsapp_opt_in:
+            raise UserError(_("This candidate hasn't said they use WhatsApp."))
+        if not self.env['chat2work.message'].new({'candidate_id': candidate.id}).window_open:
+            raise UserError(_("It's more than 24 hours since this candidate messaged you, so WhatsApp "
+                              "only allows a template."))
+        try:
+            candidate._c2w_send_voice_note(text, language)
+        except SpeakError as error:
+            raise UserError(str(error))
+        return self.ws_candidate(candidate.id)
 
     @api.model
     def ws_voice_text(self, message_id, language=None):

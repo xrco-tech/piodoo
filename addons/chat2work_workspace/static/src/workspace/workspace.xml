@@ -265,6 +265,29 @@
                             <button t-if="!composerLock" class="o_c2w_tpl" type="button" t-on-click="openTemplates">
                                 <i class="fa fa-file-text-o"/> <t t-esc="channel === 'sms' ? 'SMS templates' : 'Templates'"/>
                             </button>
+                            <button t-if="canSpeak" type="button" t-att-class="state.speak.open ? 'o_c2w_tpl o_c2w_spk on' : 'o_c2w_tpl o_c2w_spk'"
+                                    title="Send what you type as a voice note in a computer voice." t-on-click="toggleSpeak">
+                                <i class="fa fa-microphone"/> Voice note
+                            </button>
+                        </div>
+                        <div t-if="canSpeak and state.speak.open" class="o_c2w_speak">
+                            <div class="o_c2w_vrow">
+                                <span>Read aloud in</span>
+                                <select class="o_c2w_vlang" aria-label="Language of the voice note" t-att-disabled="state.speak.busy"
+                                        t-on-change="(ev) => this.setSpeakLanguage(ev.target.value)">
+                                    <t t-foreach="state.boot.voice_reply" t-as="lang" t-key="lang.code">
+                                        <option t-att-value="lang.code" t-att-selected="lang.code === state.speak.language" t-esc="lang.name"/>
+                                    </t>
+                                </select>
+                                <button class="o_c2w_vbtn" type="button" t-att-disabled="state.speak.busy or !state.composer.trim()" t-on-click="speakListen">
+                                    <i t-attf-class="fa {{ state.speak.busy === 'listen' ? 'fa-circle-o-notch fa-spin' : 'fa-play' }}"/> Listen first
+                                </button>
+                                <button class="o_c2w_vbtn pri" type="button" t-att-disabled="state.speak.busy or !speakHeard" t-on-click="speakSend">
+                                    <i t-attf-class="fa {{ state.speak.busy === 'send' ? 'fa-circle-o-notch fa-spin' : 'fa-paper-plane' }}"/> Send voice note
+                                </button>
+                            </div>
+                            <audio t-if="speakHeard" class="o_c2w_vplay" controls="controls" controlslist="nodownload" autoplay="autoplay" t-att-src="state.speak.audio"/>
+                            <span class="o_c2w_vnote">Type the message in the language you pick: it is read as written, not translated. It is a computer voice, so listen before you send. Changing the text or language means listening again.</span>
                         </div>
                         <div class="o_c2w_line">
                         <t t-if="composerLock">
@@ -973,7 +996,8 @@
         <div class="o_c2w_voice">
             <audio t-if="m.voice.audio" class="o_c2w_vplay" controls="controls" controlslist="nodownload" preload="none" t-att-src="m.voice.audio"/>
             <span t-else="" class="o_c2w_vnote">The audio is not saved here yet, so it cannot be played.</span>
-            <t t-if="m.voice.state === 'waiting'">
+            <t t-if="m.voice.state === 'sent'"/>
+            <t t-elif="m.voice.state === 'waiting'">
                 <span class="o_c2w_vnote"><i class="fa fa-clock-o"/> Being typed out for the job seeker's answer. Open the thread again in a minute.</span>
             </t>
             <t t-elif="state.voiceBusy === m.voice.message">
