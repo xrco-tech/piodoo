@@ -686,6 +686,9 @@ async def handle_events(odoo, ari, loop):
 
                         if kind == 'StasisStart':
                             role = (ev.get('args') or [''])[0]
+                            if role == 'inbound' and (ev.get('args') or ['', ''])[1:2] == ['h']:
+                                # The dialplan's hang-up extension, not a call.
+                                continue
                             if role == 'inbound':
                                 # A call from the trunk: a flow answers it, or
                                 # it goes back to the dialplan to ring phones.
