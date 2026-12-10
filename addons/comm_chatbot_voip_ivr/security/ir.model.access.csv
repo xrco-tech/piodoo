@@ -1,0 +1,7 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_comm_voip_prompt_user,comm.voip.prompt.user,model_comm_voip_prompt,base.group_user,1,0,0,0
+access_comm_voip_prompt_manager,comm.voip.prompt.manager,model_comm_voip_prompt,base.group_system,1,1,1,1
+access_comm_voip_ivr_session_user,comm.voip.ivr.session.user,model_comm_voip_ivr_session,base.group_user,1,0,0,0
+access_comm_voip_ivr_session_manager,comm.voip.ivr.session.manager,model_comm_voip_ivr_session,base.group_system,1,1,1,1
+access_comm_voip_callback_user,comm.voip.callback.user,model_comm_voip_callback,base.group_user,1,1,0,0
+access_comm_voip_callback_manager,comm.voip.callback.manager,model_comm_voip_callback,base.group_system,1,1,1,1

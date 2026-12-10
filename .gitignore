@@ -7,3 +7,6 @@ __pycache__/
 
 # Server-only secrets — never commit (see config/odoo.conf.example)
 config/odoo.conf
+
+# Sounds the call menu plays: written by dialer_ari at run time
+asterisk/flows-audio/

@@ -325,6 +325,9 @@ export class SedibaFlows extends Component {
             panelOpen: this.storedPanelOpen(),
             zoom: 1,
             wording: false,
+            // The sound of a step, once asked for: {step, src}.
+            heard: null,
+            listening: false,
             // How tall each card came out, by step id: read off the page.
             heights: {},
             // The card being dragged: {id, x, y}.
@@ -906,6 +909,9 @@ export class SedibaFlows extends Component {
         this.state.draft = step ? JSON.parse(JSON.stringify(step)) : null;
         this.state.wording = Boolean(step && step.overrides.some((o) => o.body || o.hide));
         this.state.panel = "step";
+        if (!step || !this.state.heard || this.state.heard.step !== step.id) {
+            this.state.heard = null;
+        }
     }
 
     /** Which field the panel's "Then" writes: a jump inside this flow keeps its target apart. */
@@ -1041,6 +1047,60 @@ export class SedibaFlows extends Component {
             await this.orm.call(MODEL, "set_image", [this.state.draft.id, file.name, data]),
             this.state.selectedId
         );
+    }
+
+    /** Play what a caller hears on this step: the recording, or the computer voice. */
+    async listen(channelId) {
+        const stepId = this.state.draft.id;
+        this.state.heard = null;
+        this.state.listening = true;
+        try {
+            const src = await this.orm.call(MODEL, "voice_listen", [stepId, channelId]);
+            if (this.state.selectedId === stepId) {
+                this.state.heard = { step: stepId, src };
+            }
+        } finally {
+            this.state.listening = false;
+        }
+    }
+
+    async recordingPicked(channelId, ev) {
+        const file = ev.target.files[0];
+        ev.target.value = "";
+        if (!file) {
+            return;
+        }
+        if (file.size > IMAGE_MAX_BYTES) {
+            this.notification.add(_t("That recording is over 5 MB. Choose a shorter one."), { type: "warning" });
+            return;
+        }
+        const data = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+            reader.onerror = () => reject(reader.error);
+            reader.readAsDataURL(file);
+        });
+        this.edits++;
+        this.state.heard = null;
+        this.setData(
+            await this.orm.call(MODEL, "set_recording", [this.state.draft.id, channelId, file.name, data]),
+            this.state.selectedId
+        );
+    }
+
+    async removeRecording(channelId) {
+        this.edits++;
+        this.state.heard = null;
+        this.setData(
+            await this.orm.call(MODEL, "remove_recording", [this.state.draft.id, channelId]),
+            this.state.selectedId
+        );
+    }
+
+    /** The language a spoken channel reads the flow in, when it has a choice. */
+    connectionVoice(channelId) {
+        const found = this.state.data.flow.connections.find((c) => c.channel_id === channelId);
+        return found ? found.voice : false;
     }
 
     async removeImage() {

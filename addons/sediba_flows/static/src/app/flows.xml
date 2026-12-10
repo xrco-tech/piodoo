@@ -382,6 +382,16 @@
                                 </span>
                             </div>
                         </t>
+                        <t t-set="voice" t-value="connectionVoice(channel.id)"/>
+                        <div t-if="voice" class="o_sfl_field o_sfl_conn_voice">
+                            <label t-att-for="'o_sfl_voice_' + channel.id">Spoken in</label>
+                            <select t-att-id="'o_sfl_voice_' + channel.id" class="o_sfl_input"
+                                    t-on-change="(ev) => this.saveFlow({ voice_language: ev.target.value })">
+                                <option t-foreach="voice.choices" t-as="choice" t-key="choice.code" t-att-value="choice.code"
+                                        t-att-selected="choice.code === voice.value" t-esc="choice.name"/>
+                            </select>
+                            <span class="o_sfl_muted o_sfl_small">The computer voice reads every step in this language. Write the steps in it.</span>
+                        </div>
                         <t t-set="noun" t-value="connectionNoun(channel.id)"/>
                         <t t-set="fresh" t-value="connectionNew(channel.id)"/>
                         <div t-if="options.some((o) => !o.connected) or fresh" class="o_sfl_conn_pick">
@@ -717,6 +727,26 @@
                     <div class="o_sfl_row">
                         <span t-esc="channel.name"/>
                         <span class="o_sfl_muted" t-esc="out ? out.how : ''"/>
+                    </div>
+                    <div t-if="out and out.spoken" class="o_sfl_spoken">
+                        <span class="o_sfl_muted o_sfl_small">What the caller hears, in <t t-esc="out.spoken.language"/></span>
+                        <span t-if="out.spoken.recording" class="o_sfl_spoken_text">The recording <b t-esc="out.spoken.recording"/>, in place of the words above.</span>
+                        <span t-elif="out.spoken.text" class="o_sfl_spoken_text">“<t t-esc="out.spoken.text"/>”</span>
+                        <span t-else="" class="o_sfl_muted">Nothing yet. Write what the flow says.</span>
+                        <div class="o_sfl_spoken_acts">
+                            <button type="button" class="btn btn-light" t-att-disabled="!out.spoken.can_listen or state.listening"
+                                    t-on-click="() => this.listen(channel.id)">
+                                <i class="fa fa-play" aria-hidden="true"/> <t t-if="state.listening">Getting the sound…</t><t t-else="">Listen</t>
+                            </button>
+                            <button t-if="out.spoken.recording" type="button" class="btn btn-light" t-on-click="() => this.removeRecording(channel.id)">Remove the recording</button>
+                            <label t-else="" class="btn btn-light o_sfl_upload">
+                                <i class="fa fa-upload" aria-hidden="true"/> Use our own recording
+                                <input type="file" class="visually-hidden" accept=".wav,audio/wav,audio/x-wav" t-on-change="(ev) => this.recordingPicked(channel.id, ev)"/>
+                            </label>
+                        </div>
+                        <audio t-if="state.heard and state.heard.step === d.id" class="o_sfl_spoken_play" controls="controls" autoplay="autoplay" t-att-src="state.heard.src"/>
+                        <span t-if="!out.spoken.can_listen" class="o_sfl_muted o_sfl_small">No computer voice yet: the speech key is not entered. A recording can be used meanwhile.</span>
+                        <span t-elif="!out.spoken.recording" class="o_sfl_muted o_sfl_small">A recording must be a WAV file, up to 5 MB. Say the keys in it too.</span>
                     </div>
                     <div t-if="out and out.note" class="o_sfl_note">
                         <i class="fa fa-exclamation-triangle" aria-hidden="true"/> <t t-esc="out.note"/>
