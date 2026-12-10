@@ -110,7 +110,7 @@ class TestChat2workVoiceText(TransactionCase):
 
 @tagged('post_install', '-at_install', 'chat2work')
 class TestChat2workVoicePlay(HttpCase):
-    """An agent can play a voice note. Nobody else can, and nothing else is served."""
+    """An agent can play a voice note, received or sent. Nobody else can, and nothing else is served."""
 
     @classmethod
     def setUpClass(cls):
@@ -142,5 +142,7 @@ class TestChat2workVoicePlay(HttpCase):
         self.assertEqual(response.content, b'OggS-voice-audio')
         self.assertTrue(response.headers['Content-Type'].startswith('audio/ogg'))
         self.assertNotIn('attachment', response.headers.get('Content-Disposition', ''))
-        for other in (document.id, sent.id, 0):
+        # A voice note Chat2Work sent can be played back too.
+        self.assertEqual(self.url_open(url % sent.id).content, b'OggS-voice-audio')
+        for other in (document.id, 0):
             self.assertEqual(self.url_open(url % other).status_code, 404)

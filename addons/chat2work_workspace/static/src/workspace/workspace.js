@@ -131,6 +131,7 @@ export class Chat2workWorkspace extends Component {
             boot: null,
             voiceBusy: false, // the voice note being typed out now
             voiceLang: {}, // {voice note: the language picked for it}
+            speak: { open: false, language: false, audio: false, heard: false, busy: false }, // a reply as a voice note
             counts: {},
             view: "inbox",
             pills: { inbox: "all", cand: "stages", jobs: "all", emp: "to_check", book: "upcoming", side: "all" },
@@ -294,6 +295,65 @@ export class Chat2workWorkspace extends Component {
             });
         }
         return items;
+    }
+
+    // ── A reply as a voice note ─────────────────────────────────────────
+
+    /** A typed WhatsApp reply can go as a voice note: switched on, a candidate
+     *  who uses WhatsApp, and inside the 24 hours WhatsApp allows. */
+    get canSpeak() {
+        return Boolean(this.state.boot.voice_reply && this.kind !== "unknown" && this.channel === "whatsapp" && !this.composerLock);
+    }
+
+    /** What was listened to is still what would be sent. */
+    get speakHeard() {
+        const speak = this.state.speak;
+        return Boolean(speak.audio && speak.heard === this.speakKey);
+    }
+
+    get speakKey() {
+        return `${this.state.detail?.id}|${this.state.speak.language}|${this.state.composer.trim()}`;
+    }
+
+    toggleSpeak() {
+        const speak = this.state.speak;
+        speak.open = !speak.open;
+        speak.language = speak.language || this.state.boot.voice_reply[0].code;
+    }
+
+    setSpeakLanguage(code) {
+        this.state.speak.language = code;
+    }
+
+    async speakListen() {
+        const speak = this.state.speak;
+        if (speak.busy || !this.state.composer.trim()) {
+            return;
+        }
+        const key = this.speakKey;
+        speak.busy = "listen";
+        try {
+            speak.audio = await this.orm.call(WS, "ws_voice_reply_listen", [this.state.composer.trim(), speak.language]);
+            speak.heard = key;
+        } finally {
+            speak.busy = false;
+        }
+    }
+
+    async speakSend() {
+        const speak = this.state.speak;
+        if (speak.busy || !this.speakHeard || !this.canSpeak) {
+            return;
+        }
+        speak.busy = "send";
+        try {
+            this.state.detail = await this.orm.call(WS, "ws_voice_reply_send", [this.state.detail.id, this.state.composer.trim(), speak.language]);
+            this.state.composer = "";
+            Object.assign(speak, { open: false, audio: false, heard: false });
+        } finally {
+            speak.busy = false;
+        }
+        this.loadList({ keep: true });
     }
 
     /** The language picked for a voice note: the agent's pick, else the one
