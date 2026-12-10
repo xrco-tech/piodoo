@@ -12,6 +12,7 @@ import { ContactCentreCalls } from "./calls";
 import { ContactCentreContacts } from "./contacts";
 import { ContactCentreCampaigns } from "./campaigns";
 import { ContactCentreTemplates } from "./templates";
+import { ContactCentreEmails } from "./emails";
 import { ContactCentreAiOps } from "./ai_ops";
 import { ContactCentreQueue } from "./queue";
 import { ContactCentreTeam } from "./team";
@@ -28,7 +29,7 @@ const CHANNEL = { whatsapp: "WhatsApp", sms: "SMS", voice: _t("Call"), email: _t
 /** The Contact Centre inbox as a workspace: rail, list card, thread, information card. */
 export class ContactCentreWorkspace extends Component {
     static template = "contact_centre_workspace.Workspace";
-    static components = { Chatter, ContactCentreCalls, ContactCentreContacts, ContactCentreCampaigns, ContactCentreTemplates, ContactCentreAiOps, ContactCentreQueue, ContactCentreTeam, AgentTargetStrip };
+    static components = { Chatter, ContactCentreCalls, ContactCentreContacts, ContactCentreCampaigns, ContactCentreTemplates, ContactCentreEmails, ContactCentreAiOps, ContactCentreQueue, ContactCentreTeam, AgentTargetStrip };
     static props = { ...standardActionServiceProps };
 
     setup() {
@@ -43,10 +44,10 @@ export class ContactCentreWorkspace extends Component {
         const params = this.props.action.params || {};
 
         this.state = useState({
-            boot: { ai_ops: false, lead: false, dispositions: [], counts: { unread: 0, queue: 0, unassigned: 0 }, ai: false, voip: false, me: { name: "", initials: "" } },
-            // inbox | queue | team | calls | contacts | campaigns | templates | ai
+            boot: { ai_ops: false, lead: false, dispositions: [], counts: { unread: 0, queue: 0, unassigned: 0, emails: 0 }, ai: false, voip: false, me: { name: "", initials: "" } },
+            // inbox | emails | queue | team | calls | contacts | campaigns | templates | ai
             section: params.call_key ? "calls"
-                : ["queue", "team", "calls", "contacts", "campaigns", "templates", "ai"].includes(params.section) ? params.section : "inbox",
+                : ["emails", "queue", "team", "calls", "contacts", "campaigns", "templates", "ai"].includes(params.section) ? params.section : "inbox",
             // The record a section opens on, and the filter it starts with, when it was
             // reached from another section or from a dashboard tile.
             sectionOpen: params.open_id || false,
@@ -107,6 +108,8 @@ export class ContactCentreWorkspace extends Component {
         // A call given to this agent, or taken away: the rail's count follows.
         this.onQueue = useDebounced(() => this.refreshCounts(), 400);
         this.bus.subscribe("contact_centre_queue", this.onQueue);
+        // An email came in or was answered: the rail's count follows.
+        this.bus.subscribe("contact_centre_email", this.onQueue);
         this.bus.start();
         const tick = setInterval(() => {
             if (this.phone.call) {
@@ -116,6 +119,7 @@ export class ContactCentreWorkspace extends Component {
         onWillDestroy(() => {
             this.bus.unsubscribe("contact_centre_new_message", this.onBus);
             this.bus.unsubscribe("contact_centre_queue", this.onQueue);
+            this.bus.unsubscribe("contact_centre_email", this.onQueue);
             clearInterval(tick);
         });
 

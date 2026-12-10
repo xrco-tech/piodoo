@@ -32,6 +32,7 @@ export class Chat2workAlertsSystray extends Component {
             { pill: "reply", label: _t("Waiting for a reply"), count: counts.reply },
             { pill: "callbacks", label: _t("Callbacks"), count: counts.callback },
             { pill: "unknown", label: _t("Not candidates yet"), count: counts.unknown },
+            { pill: "emails", label: _t("Emails"), count: counts.email },
         ];
     }
 

@@ -7,3 +7,4 @@ from . import test_chat2work_employers
 from . import test_chat2work_activity
 from . import test_chat2work_voice_text
 from . import test_chat2work_voice_reply
+from . import test_chat2work_emails

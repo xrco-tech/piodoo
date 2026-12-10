@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Chat2Work Workspace',
-    'version': '18.0.2.12.0',
+    'version': '18.0.2.13.0',
     'category': 'Human Resources/Recruitment',
     'summary': 'One screen for agents: conversations, candidates, job listings, bookings and an AI sidekick',
     'description': """
@@ -12,6 +12,8 @@ sections, a list, the selected record and an information card.
 
 - Conversations: one thread per candidate across WhatsApp, SMS, USSD and the
   CV page, with the stage, callback request, call buttons and a reply box.
+  The Emails filter lists the mail of a mailbox set to "Show new emails in:
+  Chat2Work workspace" (on the incoming mail server), to read and answer.
 - Candidates: the pipeline by stage with follow-up filters, and lists by CV,
   jobs to send and ID check. Running an ID check, its history and the
   VerifyNow credits are on the candidate's information card.
@@ -43,7 +45,7 @@ sidekick chats (with what the sidekick looked at) and the agent notes.
     'website': 'https://github.com/xrco-tech/piodoo',
     'license': 'LGPL-3',
     'depends': ['chat2work', 'chat2work_contact', 'chat2work_jobs', 'chat2work_verify', 'chat2work_ucx',
-                'comm_agent_activity', 'sediba'],
+                'comm_agent_activity', 'sediba', 'comm_chatbot_email'],
     'data': [
         'security/ir.model.access.csv',
         'security/chat2work_workspace_security.xml',

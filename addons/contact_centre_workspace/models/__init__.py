@@ -10,3 +10,4 @@ from . import contact_centre_queue
 from . import contact_centre_workspace_queue
 from . import contact_centre_workspace_costs
 from . import contact_centre_workspace_activity
+from . import contact_centre_workspace_emails

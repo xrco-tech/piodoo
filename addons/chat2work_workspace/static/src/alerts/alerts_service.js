@@ -43,7 +43,7 @@ export const chat2workAlertsService = {
         const state = reactive({
             agent: false,
             count: 0,
-            counts: { reply: 0, callback: 0, unknown: 0 },
+            counts: { reply: 0, callback: 0, unknown: 0, email: 0 },
             items: [],
             budget: [],
             sound: stored(SOUND_KEY) !== "off",
@@ -109,6 +109,9 @@ export const chat2workAlertsService = {
         }
 
         function targetOf(item) {
+            if (item.email_id) {
+                return { email: item.email_id };
+            }
             return item.candidate_id ? { candidate_id: item.candidate_id } : { unknown: item.wa_id };
         }
 

@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="contact_centre_workspace.Emails">
+
+        <!-- ── List ─────────────────────────────────────────────────── -->
+        <section class="o_ccw_card o_ccw_list">
+            <div class="o_ccw_searchrow">
+                <label class="o_ccw_search">
+                    <i class="fa fa-search"/>
+                    <input type="text" placeholder="Search sender or subject" aria-label="Search emails"
+                           t-att-value="state.search" t-on-input="onSearch"/>
+                </label>
+            </div>
+            <div class="o_ccw_pills">
+                <button t-foreach="pills" t-as="p" t-key="p.key" type="button"
+                        t-att-class="{ on: state.pill === p.key }" t-on-click="() => this.setPill(p.key)">
+                    <t t-esc="p.label"/><t t-if="p.count"> <b t-esc="p.count"/></t>
+                </button>
+            </div>
+            <div class="o_ccw_rows">
+                <button t-foreach="state.rows" t-as="row" t-key="row.id" type="button" class="o_ccw_row"
+                        t-att-class="{ on: row.id === state.sel }" t-on-click="() => this.open(row.id)">
+                    <span class="o_ccw_av" t-att-style="'background:' + row.colour" t-esc="row.initials"/>
+                    <span class="o_ccw_rt">
+                        <b><em t-esc="row.name"/><time t-esc="when(row.at)"/></b>
+                        <span class="o_ccw_prev">
+                            <em t-esc="row.subject"/>
+                            <span t-if="row.needs_reply" class="o_ccw_cnt" title="Needs an answer">!</span>
+                        </span>
+                    </span>
+                </button>
+                <button t-if="state.more" type="button" class="o_ccw_more" t-on-click="loadMore">Show more</button>
+                <div t-if="!state.rows.length and !state.loading" class="o_ccw_empty">
+                    <t t-if="state.pill === 'waiting'">No emails are waiting for an answer.</t>
+                    <t t-else="">No emails here.</t>
+                </div>
+            </div>
+            <div t-if="state.rows.length" class="o_ccw_total" t-esc="totalText"/>
+        </section>
+
+        <!-- ── One email thread ─────────────────────────────────────── -->
+        <section class="o_ccw_main">
+            <div t-if="!state.mail" class="o_ccw_none">
+                <t t-if="state.loadingMail">Loading…</t>
+                <t t-else="">Pick an email to see it here.</t>
+            </div>
+            <t t-else="">
+                <t t-set="mail" t-value="state.mail"/>
+                <div class="o_ccw_mhead">
+                    <button type="button" class="o_ccw_ib o_ccw_back" aria-label="Back to emails" t-on-click="showList"><i class="fa fa-chevron-left"/></button>
+                    <div class="o_ccw_card o_ccw_who">
+                        <span class="o_ccw_av" t-att-style="'background:' + mail.colour" t-esc="mail.initials"/>
+                        <b t-esc="mail.name"/>
+                        <span t-esc="mail.address"/>
+                    </div>
+                    <div class="o_ccw_acts">
+                        <button type="button" class="o_ccw_ib o_ccw_keep" t-att-class="{ on: state.infoOpen }" title="Information" aria-label="Information"
+                                t-on-click="toggleInfo"><i class="fa fa-info-circle"/></button>
+                    </div>
+                </div>
+
+                <div t-if="mail.needs_reply" class="o_ccw_banner warn">
+                    <span>Nobody has answered their last email</span>
+                    <button type="button" t-on-click="done">Mark as dealt with ›</button>
+                </div>
+
+                <div class="o_ccw_thread" t-ref="thread">
+                    <div class="o_ccw_evt">Subject: <t t-esc="mail.subject"/></div>
+                    <t t-foreach="items" t-as="item" t-key="item.key">
+                        <div t-if="item.day" class="o_ccw_day" t-esc="item.day"/>
+                        <t t-else="">
+                            <t t-set="m" t-value="item.m"/>
+                            <div class="o_ccw_msg" t-att-class="{ out: m.out }">
+                                <span t-if="m.out" class="o_ccw_av o_ccw_me" t-esc="props.boot.me.initials"/>
+                                <span t-else="" class="o_ccw_av" t-att-style="'background:' + mail.colour" t-esc="mail.initials"/>
+                                <div class="o_ccw_mb">
+                                    <span class="o_ccw_meta"><b t-esc="m.out ? 'Us' : mail.name"/><t t-esc="item.time"/> · Email</span>
+                                    <div class="o_ccw_bub" t-esc="m.body"/>
+                                </div>
+                            </div>
+                        </t>
+                    </t>
+                </div>
+
+                <div class="o_ccw_comp stack">
+                    <div class="o_ccw_line">
+                        <div t-if="!mail.reply_from" class="o_ccw_box lock">
+                            <i class="fa fa-lock"/><span>This mailbox has no address of its own to answer from.</span>
+                        </div>
+                        <div t-else="" class="o_ccw_box">
+                            <textarea rows="3" aria-label="Reply by email" placeholder="Reply by email…"
+                                      t-att-value="state.text" t-on-input="onText"/>
+                            <button type="button" class="o_ccw_send" aria-label="Send" t-att-disabled="state.sending or !state.text.trim()" t-on-click="send">
+                                <i t-attf-class="fa {{ state.sending ? 'fa-circle-o-notch fa-spin' : 'fa-paper-plane' }}"/>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </t>
+        </section>
+
+        <!-- ── Information ──────────────────────────────────────────── -->
+        <aside t-if="state.mail and state.infoOpen" class="o_ccw_card o_ccw_info">
+            <t t-set="mail" t-value="state.mail"/>
+            <button type="button" class="o_ccw_ib o_ccw_back" aria-label="Back to the email" t-on-click="showMail"><i class="fa fa-chevron-left"/></button>
+            <div>
+                <h5>Who</h5>
+                <dl class="o_ccw_kv">
+                    <dt>Name</dt><dd t-esc="mail.name"/>
+                    <dt>Address</dt><dd t-esc="mail.address"/>
+                    <dt>First wrote</dt><dd t-esc="full(mail.first_at)"/>
+                    <dt>Emails from them</dt><dd t-esc="mail.received"/>
+                </dl>
+            </div>
+            <div>
+                <h5>What to do</h5>
+                <p t-if="mail.reply_from" class="o_ccw_muted">Your answer goes out from <t t-esc="mail.reply_from"/> as a reply to their email.
+                   What they write back comes here again.</p>
+                <p t-else="" class="o_ccw_muted">This mailbox has no address of its own, so it cannot be answered from here.</p>
+                <button t-if="mail.needs_reply" type="button" class="o_ccw_wide" t-on-click="done">Mark as dealt with</button>
+            </div>
+        </aside>
+    </t>
+
+</templates>
