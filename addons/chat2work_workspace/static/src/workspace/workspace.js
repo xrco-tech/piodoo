@@ -31,9 +31,12 @@ const VIEWS = {
         label: _t("Conversations"),
         what: _t("candidates"),
         pills: [["all", _t("All")], ["reply", _t("Needs reply")], ["help", _t("Needs help")], ["callbacks", _t("Callbacks")],
-                ["whatsapp", _t("WhatsApp")], ["sms", _t("SMS only")], ["unknown", _t("Not candidates")]],
+                ["whatsapp", _t("WhatsApp")], ["sms", _t("SMS only")], ["unknown", _t("Not candidates")],
+                ["emails", _t("Emails")]],
         list: (pill, search, offset, limit) =>
-            pill === "unknown" ? ["ws_unknown", [search, offset, limit]] : ["ws_inbox", [pill, search, offset, limit]],
+            pill === "unknown" ? ["ws_unknown", [search, offset, limit]]
+                : pill === "emails" ? ["ws_emails", [search, offset, limit]]
+                    : ["ws_inbox", [pill, search, offset, limit]],
         paged: true,
         detail: "ws_candidate",
     },
@@ -161,7 +164,7 @@ export class Chat2workWorkspace extends Component {
         useEffect(
             () => {
                 const el = this.threadRef.el;
-                if (el && (["candidate", "unknown"].includes(this.kind) || this.state.view === "side")) {
+                if (el && (["candidate", "unknown", "email"].includes(this.kind) || this.state.view === "side")) {
                     el.scrollTop = el.scrollHeight;
                 }
             },
@@ -243,7 +246,16 @@ export class Chat2workWorkspace extends Component {
         if (view === "inbox" && this.pill === "unknown") {
             return "unknown"; // someone who wrote in on WhatsApp and isn't a candidate
         }
+        if (view === "inbox" && this.pill === "emails") {
+            return "email"; // an email thread from the workspace's mailbox
+        }
         return view === "inbox" || (view === "cand" && this.pill !== "stages") ? "candidate" : view;
+    }
+
+    /** Someone who wrote in without a candidate's conversation: a WhatsApp number
+     *  that isn't a candidate, or an email. Both are drawn the same way. */
+    get loose() {
+        return ["unknown", "email"].includes(this.kind);
     }
 
     /** The filters above the list. Only staff who may run ID checks get that one. */
@@ -258,7 +270,8 @@ export class Chat2workWorkspace extends Component {
                     return { id, label, count: (this.state.counts[held] || {})[id] ?? 0, full: true };
                 }
                 return {
-                    id, label, count: id === "idc" ? lists.id_open : id === "unknown" ? this.state.counts.unknown : 0,
+                    id, label, count: id === "idc" ? lists.id_open : id === "unknown" ? this.state.counts.unknown
+                        : id === "emails" ? this.state.counts.emails : 0,
                 };
             });
     }
@@ -302,7 +315,7 @@ export class Chat2workWorkspace extends Component {
     /** A typed WhatsApp reply can go as a voice note: switched on, a candidate
      *  who uses WhatsApp, and inside the 24 hours WhatsApp allows. */
     get canSpeak() {
-        return Boolean(this.state.boot.voice_reply && this.kind !== "unknown" && this.channel === "whatsapp" && !this.composerLock);
+        return Boolean(this.state.boot.voice_reply && !this.loose && this.channel === "whatsapp" && !this.composerLock);
     }
 
     /** What was listened to is still what would be sent. */
@@ -417,6 +430,10 @@ export class Chat2workWorkspace extends Component {
     /** Why the reply box is locked, or false when a typed message can go. */
     get composerLock() {
         const c = this.state.detail;
+        if (this.kind === "email") {
+            return c.reply_from ? false
+                : _t("This mailbox has no address of its own to answer from.");
+        }
         if (this.kind === "unknown") {
             return c.window_open ? false
                 : _t("WhatsApp won't deliver a typed reply now: their last message was more than 24 hours ago.");
@@ -664,7 +681,8 @@ export class Chat2workWorkspace extends Component {
                 const stage = this.state.rows.find((r) => r.id === id);
                 detail = { ...stage, ...(await this.orm.call(WS, "ws_stage", [id, this.state.show, this.state.search])) };
             } else {
-                detail = await this.orm.call(WS, this.kind === "unknown" ? "ws_unknown_thread" : this.view.detail, [id]);
+                detail = await this.orm.call(WS, this.kind === "unknown" ? "ws_unknown_thread"
+                    : this.kind === "email" ? "ws_email_thread" : this.view.detail, [id]);
             }
             if (id === this.state.selId) {
                 this.state.detail = detail;
@@ -757,7 +775,9 @@ export class Chat2workWorkspace extends Component {
     }
 
     async setPill(pill) {
-        const numbers = this.state.view === "inbox" && (pill === "unknown") !== (this.pill === "unknown");
+        // Numbers, emails and candidates each have ids of their own.
+        const sort = (p) => (p === "unknown" || p === "emails" ? p : "candidates");
+        const numbers = this.state.view === "inbox" && sort(pill) !== sort(this.pill);
         if ((this.state.view === "cand" && pill !== this.pill) || numbers) {
             // Stages and candidate lists are drawn differently: don't show one as the other while loading.
             Object.assign(this.state, { selId: false, detail: false, rows: [] });
@@ -818,13 +838,12 @@ export class Chat2workWorkspace extends Component {
             return;
         }
         const number = target.unknown;
+        const open = target.candidate_id || number || target.email || false;
         Object.assign(this.state, {
             view: "inbox", search: "", detail: false, rows: [], composer: "",
-            selId: target.candidate_id || number || false,
-            pinnedId: target.candidate_id || number || false,
-            pane: target.candidate_id || number ? "thread" : "list",
+            selId: open, pinnedId: open, pane: open ? "thread" : "list",
         });
-        this.state.pills.inbox = number ? "unknown" : target.pill || "all";
+        this.state.pills.inbox = number ? "unknown" : target.email ? "emails" : target.pill || "all";
     }
 
     async openTarget(target) {
@@ -837,7 +856,7 @@ export class Chat2workWorkspace extends Component {
 
     /** "Dealt with": off the waiting list until they write again. */
     async unknownDone() {
-        await this.orm.call(WS, "ws_unknown_done", [this.state.detail.id]);
+        await this.orm.call(WS, this.kind === "email" ? "ws_email_done" : "ws_unknown_done", [this.state.detail.id]);
         await this.refresh();
         this.alerts.refresh();
     }
@@ -919,11 +938,18 @@ export class Chat2workWorkspace extends Component {
         if (!text || this.state.sending || this.composerLock) {
             return;
         }
+        // Another email was just picked and is still loading: an answer typed
+        // now must not go to the one still on screen.
+        if (this.kind === "email" && this.state.detail.id !== this.state.selId) {
+            return;
+        }
         this.state.sending = true;
         try {
             this.state.detail = this.kind === "unknown"
                 ? await this.orm.call(WS, "ws_unknown_send", [this.state.detail.id, text])
-                : await this.orm.call(WS, "ws_send", [this.state.detail.id, text, this.channel]);
+                : this.kind === "email"
+                    ? await this.orm.call(WS, "ws_email_send", [this.state.detail.id, text])
+                    : await this.orm.call(WS, "ws_send", [this.state.detail.id, text, this.channel]);
             this.state.composer = "";
         } finally {
             this.state.sending = false;

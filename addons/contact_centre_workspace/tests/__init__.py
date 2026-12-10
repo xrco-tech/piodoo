@@ -10,3 +10,4 @@ from . import test_contact_centre_workspace_dashboard
 from . import test_contact_centre_workspace_queue
 from . import test_contact_centre_workspace_activity
 from . import test_contact_centre_workspace_consent
+from . import test_contact_centre_workspace_emails

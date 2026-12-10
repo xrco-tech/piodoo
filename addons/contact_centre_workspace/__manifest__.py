@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
 {
     'name': 'Contact Centre Workspace',
-    'version': '18.0.3.7.0',
+    'version': '18.0.3.8.0',
     'category': 'Communications',
     'summary': 'The Contact Centre inbox as a Discuss-style workspace: rail, list, thread, information card',
     'description': """
@@ -58,7 +58,8 @@ Centre Inbox's own methods, so the two screens behave the same.
 """,
     'author': 'Tsela NavTech',
     'license': 'LGPL-3',
-    'depends': ['contact_centre_inbox', 'contact_centre_sync', 'comm_dialer', 'comm_agent_activity', 'sediba'],
+    'depends': ['contact_centre_inbox', 'contact_centre_sync', 'comm_dialer', 'comm_agent_activity', 'sediba',
+                'comm_chatbot_email'],
     'data': [
         'security/ir.model.access.csv',
         'data/contact_centre_queue_data.xml',
@@ -78,6 +79,8 @@ Centre Inbox's own methods, so the two screens behave the same.
             'contact_centre_workspace/static/src/workspace/campaigns.xml',
             'contact_centre_workspace/static/src/workspace/templates.js',
             'contact_centre_workspace/static/src/workspace/templates.xml',
+            'contact_centre_workspace/static/src/workspace/emails.js',
+            'contact_centre_workspace/static/src/workspace/emails.xml',
             'contact_centre_workspace/static/src/workspace/queue.js',
             'contact_centre_workspace/static/src/workspace/queue.xml',
             'contact_centre_workspace/static/src/workspace/team.js',

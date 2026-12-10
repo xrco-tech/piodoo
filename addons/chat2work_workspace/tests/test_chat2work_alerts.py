@@ -60,7 +60,7 @@ class TestChat2workAlerts(TransactionCase):
         self._wa(STRANGER, "'Ispani", minutes_ago=2)
 
         alerts = self.Ws.ws_alerts()
-        self.assertEqual(alerts['counts'], {'reply': 1, 'callback': 1, 'unknown': 1})
+        self.assertEqual(alerts['counts'], {'reply': 1, 'callback': 1, 'unknown': 1, 'email': 0})
         self.assertEqual(alerts['count'], 3)
         by_kind = {item['kind']: item for item in alerts['items']}
         self.assertEqual(by_kind['reply']['candidate_id'], self.thandi.id)
